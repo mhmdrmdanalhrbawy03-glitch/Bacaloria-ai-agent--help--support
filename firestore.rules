@@ -14,6 +14,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'njji876554rf@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -101,6 +105,34 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['ownerId', 'userName', 'userEmail', 'category', 'subject', 'message', 'status', 'adminReply', 'repliedByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'userName', 'userEmail', 'category', 'subject', 'message', 'status', 'adminReply', 'repliedByEmail', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.userName is string
+        && data.userName.size() >= 1
+        && data.userName.size() <= 120
+        && data.userEmail is string
+        && data.userEmail.size() >= 3
+        && data.userEmail.size() <= 200
+        && data.category in ['bug', 'question', 'suggestion', 'account']
+        && data.subject is string
+        && data.subject.size() >= 2
+        && data.subject.size() <= 160
+        && data.message is string
+        && data.message.size() >= 4
+        && data.message.size() <= 4000
+        && data.status in ['open', 'replied', 'closed']
+        && data.adminReply is string
+        && data.adminReply.size() <= 4000
+        && data.repliedByEmail is string
+        && data.repliedByEmail.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
       allow list: if false;
@@ -166,6 +198,39 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid
           && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid;
       }
+    }
+
+    match /supportTickets/{ticketId} {
+      allow get: if isVerifiedUser()
+        && isValidId(ticketId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().userEmail == request.auth.token.email
+        && incoming().status == 'open'
+        && incoming().adminReply == ''
+        && incoming().repliedByEmail == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().userEmail == existing().userEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'repliedByEmail', 'updatedAt']))
+          || (existing().ownerId == request.auth.uid
+              && existing().status == 'open'
+              && incoming().status in ['open', 'closed']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(ticketId);
     }
   }
 }

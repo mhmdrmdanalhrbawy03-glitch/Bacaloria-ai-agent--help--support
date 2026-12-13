@@ -317,10 +317,9 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
 
     const hasAttachments = attachments.length > 0;
     const isTechnicalPrompt =
-      mode === 'baccalaureate' ||
       answerStyle === 'grade' ||
       hasAttachments ||
-      /[=+\-*/^√∫∑]|معادلة|احسب|برهن|أثبت|تمرين|مسألة|تكامل|تفاضل|كود|برمج/.test(currentMessage);
+      /[=+\-*/^√∫∑]|معادلة|احسب|برهن|أثبت|تكامل|تفاضل|مشتق|كود|برمج/.test(currentMessage);
 
     const buildThinkingLevel = (_targetModel: string) => {
       if (deepThinking) return ThinkingLevel.HIGH;

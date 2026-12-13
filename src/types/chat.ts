@@ -15,6 +15,8 @@ export type BaccalaureateSubject =
 
 export type ChatModelId = 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-4-carbon';
 
+export const ADMIN_EMAIL = 'njji876554rf@gmail.com';
+
 export interface LocalAttachment {
   id: string;
   name: string;
@@ -54,6 +56,24 @@ export interface ConversationSummary {
   model: string;
   messageCount: number;
   lastMessagePreview: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type SupportTicketCategory = 'bug' | 'question' | 'suggestion' | 'account';
+export type SupportTicketStatus = 'open' | 'replied' | 'closed';
+
+export interface SupportTicketItem {
+  id: string;
+  ownerId: string;
+  userName: string;
+  userEmail: string;
+  category: SupportTicketCategory;
+  subject: string;
+  message: string;
+  status: SupportTicketStatus;
+  adminReply: string;
+  repliedByEmail: string;
   createdAtMs: number;
   updatedAtMs: number;
 }

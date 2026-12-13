@@ -145,6 +145,67 @@
         }
       },
       "required": ["ownerId", "conversationId", "role", "content", "mode", "modelUsed", "attachmentNames", "sources", "mediaType", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "User support ticket with admin reply thread managed by verified admin",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "enum": ["bug", "question", "suggestion", "account"],
+          "maxLength": 32
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "message": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "replied", "closed"],
+          "maxLength": 24
+        },
+        "adminReply": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "repliedByEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "userName", "userEmail", "category", "subject", "message", "status", "adminReply", "repliedByEmail", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -159,6 +220,10 @@
     "/conversations/{conversationId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Messages belonging to a user-owned conversation thread"
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "User support tickets readable by ticket owner and verified admin; admin replies restricted to verified admin"
     }
   }
 }

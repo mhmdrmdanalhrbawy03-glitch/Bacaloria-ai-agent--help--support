@@ -30,6 +30,9 @@ import type {
   ChatModelId,
   ConversationSummary,
   GroundingSource,
+  SupportTicketCategory,
+  SupportTicketItem,
+  SupportTicketStatus,
   WorkspaceMode,
 } from '../types/chat';
 
@@ -362,5 +365,150 @@ export async function fetchConversationMessages(
     return msgs;
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, messagesPath);
+  }
+}
+
+export async function createSupportTicket(
+  user: User,
+  input: {
+    category: SupportTicketCategory;
+    subject: string;
+    message: string;
+  }
+): Promise<string> {
+  const safeId = toSafeId(`ticket_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const path = `supportTickets/${safeId}`;
+  try {
+    const userName = (user.displayName || user.email?.split('@')[0] || 'مستخدم').slice(0, 120);
+    const userEmail = (user.email || '').slice(0, 200);
+    await setDoc(doc(db, 'supportTickets', safeId), {
+      ownerId: user.uid,
+      userName,
+      userEmail,
+      category: input.category,
+      subject: input.subject.trim().slice(0, 160),
+      message: input.message.trim().slice(0, 4000),
+      status: 'open',
+      adminReply: '',
+      repliedByEmail: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return safeId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+function mapSupportTicketDoc(id: string, data: Record<string, unknown>): SupportTicketItem {
+  return {
+    id,
+    ownerId: String(data.ownerId || ''),
+    userName: String(data.userName || ''),
+    userEmail: String(data.userEmail || ''),
+    category: (data.category as SupportTicketCategory) || 'question',
+    subject: String(data.subject || ''),
+    message: String(data.message || ''),
+    status: (data.status as SupportTicketStatus) || 'open',
+    adminReply: String(data.adminReply || ''),
+    repliedByEmail: String(data.repliedByEmail || ''),
+    createdAtMs: parseTimestampMs(data.createdAt),
+    updatedAtMs: parseTimestampMs(data.updatedAt),
+  };
+}
+
+export function subscribeUserSupportTickets(
+  uid: string,
+  onData: (tickets: SupportTicketItem[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'supportTickets';
+  const q = query(
+    collection(db, path),
+    where('ownerId', '==', uid),
+    limit(30)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => mapSupportTicketDoc(d.id, d.data()));
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeAllSupportTicketsAdmin(
+  onData: (tickets: SupportTicketItem[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'supportTickets';
+  const q = query(collection(db, path), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => mapSupportTicketDoc(d.id, d.data()));
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function replyToSupportTicketAdmin(
+  ticketId: string,
+  adminEmail: string,
+  adminReply: string,
+  status: SupportTicketStatus
+): Promise<void> {
+  const safeId = toSafeId(ticketId);
+  const path = `supportTickets/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'supportTickets', safeId), {
+      adminReply: adminReply.trim().slice(0, 4000),
+      repliedByEmail: adminEmail.slice(0, 200),
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function closeSupportTicketUser(ticketId: string): Promise<void> {
+  const safeId = toSafeId(ticketId);
+  const path = `supportTickets/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'supportTickets', safeId), {
+      status: 'closed',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSupportTicketAdmin(ticketId: string): Promise<void> {
+  const safeId = toSafeId(ticketId);
+  const path = `supportTickets/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'supportTickets', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }

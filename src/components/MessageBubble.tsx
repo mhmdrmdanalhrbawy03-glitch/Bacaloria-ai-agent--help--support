@@ -11,6 +11,7 @@ import {
   Loader2,
   Mic,
   Repeat,
+  RotateCcw,
   Square,
   User as UserIcon,
   Volume2,
@@ -22,6 +23,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 interface MessageBubbleProps {
   message: ChatMessageItem;
   onQuickFollowUp?: (prompt: string) => void;
+  onRetry?: () => void;
 }
 
 const MODEL_NAMES: Record<string, string> = {
@@ -31,7 +33,7 @@ const MODEL_NAMES: Record<string, string> = {
   'gemini-4-carbon': 'التفكير العميق',
 };
 
-export function MessageBubble({ message, onQuickFollowUp }: MessageBubbleProps) {
+export function MessageBubble({ message, onQuickFollowUp, onRetry }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const [ttsState, setTtsState] = useState<'idle' | 'loading' | 'playing'>('idle');
   const [ttsError, setTtsError] = useState<string | null>(null);
@@ -201,12 +203,26 @@ export function MessageBubble({ message, onQuickFollowUp }: MessageBubbleProps) 
   return (
     <div className="flex items-start gap-2.5 justify-end">
       <div className="w-fit max-w-[90%] sm:max-w-2xl min-w-0 space-y-3 bg-[#F6F7FC] dark:bg-slate-900/90 border border-indigo-100/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
-        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-          <span className="font-semibold text-[#4722D6] dark:text-indigo-300">مُعِين AI</span>
-          <span aria-hidden="true">·</span>
-          <span>{MODEL_NAMES[message.modelUsed] || message.modelUsed}</span>
-          <span aria-hidden="true">·</span>
-          <span>{formattedTime}</span>
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <span className="font-semibold text-[#4722D6] dark:text-indigo-300">مُعِين AI</span>
+            <span aria-hidden="true">·</span>
+            <span>{MODEL_NAMES[message.modelUsed] || message.modelUsed}</span>
+            <span aria-hidden="true">·</span>
+            <span>{formattedTime}</span>
+          </div>
+
+          {!message.isStreaming && onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              title="إعادة المحاولة / توليد إجابة جديدة"
+              aria-label="إعادة المحاولة"
+              className="w-8 h-8 rounded-full border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#5028E0] hover:border-[#5028E0] text-[#5028E0] dark:text-indigo-300 hover:text-white flex items-center justify-center transition-all shrink-0 shadow-xs"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {message.content ? (
@@ -269,6 +285,17 @@ export function MessageBubble({ message, onQuickFollowUp }: MessageBubbleProps) 
                   {ttsState === 'loading' ? 'جاري التحويل...' : ttsState === 'playing' ? 'إيقاف الصوت' : 'استماع'}
                 </span>
               </button>
+
+              {onRetry && (
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className="inline-flex items-center gap-1.5 hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>إعادة المحاولة</span>
+                </button>
+              )}
 
               {ttsError && <span className="text-rose-600 dark:text-rose-400">{ttsError}</span>}
             </div>

@@ -13,11 +13,11 @@ import {
   Brain,
   CheckCircle2,
   ChevronDown,
+  Code2,
   FileText,
   Film,
   Globe,
   GraduationCap,
-  HelpCircle,
   Image as ImageIcon,
   Lightbulb,
   Loader2,
@@ -28,7 +28,9 @@ import {
   Moon,
   Paperclip,
   PenLine,
+  RotateCcw,
   Send,
+  ShieldCheck,
   Sparkles,
   Square,
   Sun,
@@ -44,23 +46,33 @@ import {
   saveMessageDoc,
   signInWithGooglePopup,
   signOutUser,
+  subscribeAllSupportTicketsAdmin,
   subscribeUserConversations,
+  subscribeUserSupportTickets,
   syncUserProfile,
   updateConversationDoc,
 } from './lib/firebase';
-import type {
-  AnswerStyle,
-  BaccalaureateSubject,
-  ChatMessageItem,
-  ChatModelId,
-  ConversationSummary,
-  GroundingSource,
-  LocalAttachment,
-  WorkspaceMode,
+import {
+  ADMIN_EMAIL,
+  type AnswerStyle,
+  type BaccalaureateSubject,
+  type ChatMessageItem,
+  type ChatModelId,
+  type ConversationSummary,
+  type GroundingSource,
+  type LocalAttachment,
+  type SupportTicketItem,
+  type WorkspaceMode,
 } from './types/chat';
 import { Sidebar, type SidebarTab } from './components/Sidebar';
 import { MessageBubble } from './components/MessageBubble';
 import { VoiceControls } from './components/VoiceControls';
+import {
+  AdminDashboardPage,
+  FaqFullPage,
+  FeaturesFullPage,
+  SupportFullPage,
+} from './components/WorkspacePages';
 
 const HERO_IMAGE_URL = '/src/assets/images/hero_ai_tutor_banner_1797190838475.jpg';
 const ROCKET_IMAGE_URL = '/src/assets/images/rocket_launch_icon_1797190841104.jpg';
@@ -121,25 +133,6 @@ const ANSWER_STYLE_OPTIONS: {
   { id: 'solve', label: 'حل نموذجي', icon: BookOpen },
   { id: 'grade', label: 'تصحيح إجابتي', icon: CheckCircle2 },
   { id: 'simplify', label: 'شرح مبسط', icon: Lightbulb },
-];
-
-const FAQ_ITEMS = [
-  {
-    q: 'هل استخدام المساعد الذكي مجاني بالكامل؟',
-    a: 'نعم، الموقع مجاني بالكامل 100% لجميع الطلاب والمستخدمين دون أي اشتراكات أو خطط مدفوعة أو حدود رسائل.',
-  },
-  {
-    q: 'كيف أضمن أعلى دقة في حل التمارين والصور؟',
-    a: 'صوّر الورقة بإضاءة واضحة، واختر المادة المناسبة من شريط البكالوريا. يقوم النظام بقراءة السؤال ومراجعة العمليات الحسابية والإشارات مرتين قبل عرض الحل.',
-  },
-  {
-    q: 'ما أنواع الملفات والوسائط المدعومة؟',
-    a: 'يمكنك إرفاق صور الأسئلة ودفاتر الخط اليدوي، مقاطع الفيديو التعليمية، ملفات PDF، المستندات والأكواد البرمجية، بالإضافة إلى تسجيل رسائل صوتية مباشرة.',
-  },
-  {
-    q: 'هل تُحفظ محادثاتي تلقائياً؟',
-    a: 'عند تسجيل الدخول بحساب Google، تُحفظ جميع محادثاتك سحابياً لتتمكن من البحث فيها والعودة إليها في أي وقت ومن أي جهاز.',
-  },
 ];
 
 function makeId(prefix: string): string {
@@ -226,13 +219,15 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<SidebarTab>('home');
-  const [showFaqModal, setShowFaqModal] = useState(false);
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [userTickets, setUserTickets] = useState<SupportTicketItem[]>([]);
+  const [adminTickets, setAdminTickets] = useState<SupportTicketItem[]>([]);
+
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -255,8 +250,10 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const featuresRef = useRef<HTMLElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const lastRequestRef = useRef<{ prompt: string; attachments: LocalAttachment[] } | null>(null);
+
+  const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -297,6 +294,8 @@ export default function App() {
         }
       } else {
         setConversations([]);
+        setUserTickets([]);
+        setAdminTickets([]);
       }
     });
     return unsub;
@@ -311,6 +310,25 @@ export default function App() {
         console.error(err);
         setErrorBanner('تعذر مزامنة سجل المحادثات من السحابة.');
       }
+    );
+    return unsub;
+  }, [authReady, user]);
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const unsub = subscribeUserSupportTickets(
+      user.uid,
+      (list) => setUserTickets(list),
+      (err) => console.error(err)
+    );
+    return unsub;
+  }, [authReady, user]);
+
+  useEffect(() => {
+    if (!authReady || !user || user.email?.toLowerCase() !== ADMIN_EMAIL) return;
+    const unsub = subscribeAllSupportTicketsAdmin(
+      (list) => setAdminTickets(list),
+      (err) => console.error(err)
     );
     return unsub;
   }, [authReady, user]);
@@ -341,6 +359,7 @@ export default function App() {
       await signOutUser();
       setActiveConversationId(null);
       setMessages([]);
+      if (activeTab === 'admin') setActiveTab('home');
     } catch {
       setErrorBanner('حدث خطأ أثناء تسجيل الخروج.');
     }
@@ -502,21 +521,25 @@ export default function App() {
     abortControllerRef.current?.abort();
   };
 
-  const handleSend = async (overridePrompt?: string) => {
+  const sendMessageCore = async (
+    textToSend: string,
+    currentAttachments: LocalAttachment[],
+    historyOverride?: ChatMessageItem[],
+    appendUserMessage = true
+  ) => {
     if (isSending) return;
-    const textToSend = (overridePrompt ?? inputText).trim();
-    const currentAttachments = overridePrompt && !attachments.length ? [] : [...attachments];
-
     if (!textToSend && currentAttachments.length === 0) return;
 
     setActiveTab('home');
     setErrorBanner(null);
     setIsSending(true);
+    lastRequestRef.current = { prompt: textToSend, attachments: currentAttachments };
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
     const activeModelLabel: ChatModelId = model;
+    const baseMessages = historyOverride ?? messages;
 
     const userMsg: ChatMessageItem = {
       id: makeId('msg'),
@@ -545,16 +568,16 @@ export default function App() {
       isStreaming: true,
     };
 
-    const historySnapshot = messages.map((m) => ({
+    const historySnapshot = baseMessages.map((m) => ({
       role: m.role,
       text: m.content,
     }));
 
-    setMessages((prev) => [...prev, userMsg, placeholderAssistant]);
-    if (!overridePrompt) {
-      setInputText('');
-    }
-    setAttachments([]);
+    setMessages(
+      appendUserMessage
+        ? [...baseMessages, userMsg, placeholderAssistant]
+        : [...baseMessages, placeholderAssistant]
+    );
 
     let convId: string | null = activeConversationId;
     let accumulated = '';
@@ -562,7 +585,7 @@ export default function App() {
     let usedModel: string = activeModelLabel;
 
     try {
-      if (user) {
+      if (user && appendUserMessage) {
         convId = await ensureConversationInCloud(
           textToSend || currentAttachments[0]?.name || 'محادثة جديدة',
           mode,
@@ -676,7 +699,7 @@ export default function App() {
         await updateConversationDoc(convId, {
           mode,
           model: usedModel,
-          messageCount: historySnapshot.length + 2,
+          messageCount: historySnapshot.length + (appendUserMessage ? 2 : 1),
           lastMessagePreview: finishedAssistant.content.slice(0, 200),
         });
       }
@@ -711,6 +734,37 @@ export default function App() {
     }
   };
 
+  const handleSend = async (overridePrompt?: string) => {
+    if (isSending) return;
+    const textToSend = (overridePrompt ?? inputText).trim();
+    const currentAttachments = overridePrompt && !attachments.length ? [] : [...attachments];
+    if (!textToSend && currentAttachments.length === 0) return;
+
+    if (!overridePrompt) setInputText('');
+    setAttachments([]);
+    await sendMessageCore(textToSend, currentAttachments);
+  };
+
+  const handleRetryAtIndex = async (assistantIndex: number) => {
+    if (isSending) return;
+    const precedingUserIdx = assistantIndex - 1;
+    const prevUserMsg = messages[precedingUserIdx];
+    if (!prevUserMsg || prevUserMsg.role !== 'user') {
+      if (lastRequestRef.current) {
+        await sendMessageCore(lastRequestRef.current.prompt, lastRequestRef.current.attachments);
+      }
+      return;
+    }
+
+    const trimmedHistory = messages.slice(0, assistantIndex);
+    await sendMessageCore(
+      prevUserMsg.content,
+      prevUserMsg.localAttachments || [],
+      trimmedHistory,
+      false
+    );
+  };
+
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -734,6 +788,9 @@ export default function App() {
     void handleSend(val);
   };
 
+  const isFullPageTab =
+    activeTab === 'features' || activeTab === 'faq' || activeTab === 'support' || activeTab === 'admin';
+
   return (
     <div
       className="h-screen w-full flex flex-col bg-[#F3F4FA] dark:bg-[#090D1B] text-slate-900 dark:text-slate-100 overflow-hidden"
@@ -745,7 +802,6 @@ export default function App() {
       onDragLeave={() => setIsDragging(false)}
       onDrop={handleDrop}
     >
-      {/* Hidden Global File Picker */}
       <input
         ref={fileInputRef}
         type="file"
@@ -765,7 +821,7 @@ export default function App() {
 
       {/* Top Header Bar (3-Zone Contract) */}
       <header className="h-16 shrink-0 bg-white/95 dark:bg-[#11162A]/95 border-b border-indigo-100 dark:border-slate-800/90 px-4 sm:px-6 flex items-center justify-between gap-6 backdrop-blur z-20">
-        {/* Zone 1: Brand Wordmark + Mobile Sidebar Toggle */}
+        {/* Zone 1: Brand Wordmark */}
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
@@ -778,9 +834,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => {
-              setActiveTab('home');
-            }}
+            onClick={() => setActiveTab('home')}
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
           >
             <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#5028E0] to-[#744BF7] text-white flex items-center justify-center shadow-xs">
@@ -792,16 +846,16 @@ export default function App() {
           </button>
         </div>
 
-        {/* Zone 2: Clean Single-Line Nav Links (Zero Pricing/Pro links) */}
-        <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
+        {/* Zone 2: Clean Single-Line Nav Links */}
+        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
           <button
             type="button"
             onClick={() => {
               setActiveTab('home');
-              setMode('chat');
+              setMode('baccalaureate');
             }}
             className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-              activeTab === 'home' && mode === 'chat'
+              activeTab === 'home'
                 ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
                 : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
             }`}
@@ -810,41 +864,54 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setActiveTab('home');
-              setMode('baccalaureate');
-            }}
+            onClick={() => setActiveTab('features')}
             className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-              activeTab === 'home' && mode === 'baccalaureate'
+              activeTab === 'features'
                 ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
                 : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
             }`}
-          >
-            مساعد البكالوريا
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (featuresRef.current) {
-                featuresRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-              } else {
-                setActiveTab('docs');
-              }
-            }}
-            className="py-1 border-b-2 border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors whitespace-nowrap shrink-0"
           >
             المميزات
           </button>
           <button
             type="button"
-            onClick={() => setShowFaqModal(true)}
-            className="py-1 border-b-2 border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors whitespace-nowrap shrink-0"
+            onClick={() => setActiveTab('faq')}
+            className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              activeTab === 'faq'
+                ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
+                : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
+            }`}
           >
             الأسئلة الشائعة
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('support')}
+            className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              activeTab === 'support'
+                ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
+                : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
+            }`}
+          >
+            الدعم
+          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('admin')}
+              className={`py-1 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+                activeTab === 'admin'
+                  ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
+                  : 'border-transparent text-[#5028E0] dark:text-indigo-300 hover:opacity-80'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>لوحة الإدارة</span>
+            </button>
+          )}
         </nav>
 
-        {/* Zone 3: Theme Toggle + Primary Account Button */}
+        {/* Zone 3: Theme Toggle + Primary Account CTA */}
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
@@ -859,7 +926,7 @@ export default function App() {
           {user ? (
             <button
               type="button"
-              onClick={() => setActiveTab('settings')}
+              onClick={() => setActiveTab(isAdmin ? 'admin' : 'settings')}
               className="inline-flex items-center gap-2 pl-3.5 pr-1.5 py-1.5 rounded-full bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0 shadow-xs"
             >
               {user.photoURL ? (
@@ -872,7 +939,7 @@ export default function App() {
               ) : (
                 <UserIcon className="w-4 h-4" />
               )}
-              <span>حسابي</span>
+              <span>{isAdmin ? 'لوحة الإدارة' : 'حسابي'}</span>
             </button>
           ) : (
             <button
@@ -888,9 +955,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main 3-Column App Body */}
+      {/* Main Body */}
       <div className="flex-1 flex min-h-0 max-w-[1440px] w-full mx-auto">
-        {/* Navigation Sidebar (Right in RTL) */}
         <Sidebar
           isOpen={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
@@ -909,11 +975,32 @@ export default function App() {
           onRenameConversation={handleRenameConversation}
         />
 
-        {/* Center Main Workspace + Side Features Column */}
         <div className="flex-1 flex min-w-0 min-h-0 p-3 sm:p-4 gap-4 overflow-hidden">
-          {/* Center Column: Hero Banner + Chat Card */}
           <main className="flex-1 flex flex-col min-w-0 min-h-0 gap-3.5 overflow-hidden">
-            {activeTab === 'files' ? (
+            {activeTab === 'features' ? (
+              <FeaturesFullPage
+                onGoToChat={(m) => {
+                  setMode(m);
+                  setActiveTab('home');
+                }}
+                onOpenPicker={openPickerWithAccept}
+              />
+            ) : activeTab === 'faq' ? (
+              <FaqFullPage
+                onGoToSupport={() => setActiveTab('support')}
+                onGoToChat={() => setActiveTab('home')}
+              />
+            ) : activeTab === 'support' ? (
+              <SupportFullPage
+                user={user}
+                isSigningIn={isSigningIn}
+                onSignIn={handleSignIn}
+                tickets={userTickets}
+                onOpenAdmin={isAdmin ? () => setActiveTab('admin') : undefined}
+              />
+            ) : activeTab === 'admin' ? (
+              <AdminDashboardPage user={user} tickets={adminTickets} />
+            ) : activeTab === 'files' ? (
               <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-6 space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -1086,11 +1173,11 @@ export default function App() {
                     <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center justify-between">
                       <span>التحقق المعمّق للمسائل المعقدة</span>
                       <span className="text-[#5028E0] dark:text-indigo-300">
-                        {deepThinking ? 'مفعّل' : 'تلقائي ذكي'}
+                        {deepThinking ? 'مفعّل' : 'تلقائي سريع'}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                      تلقائياً يوازن النظام بين السرعة الفائقة والتحقق المزدوج في الرياضيات والفيزياء والصور.
+                      تلقائياً يستجيب النظام بأقصى سرعة للأسئلة العامة، ويتحقق مضاعفاً في المسائل والصور.
                     </p>
                   </button>
 
@@ -1123,7 +1210,7 @@ export default function App() {
               </div>
             ) : (
               <>
-                {/* Hero Banner Card (Prominent on new conversation, matching reference layout) */}
+                {/* Hero Banner Card */}
                 {messages.length === 0 && (
                   <section className="relative shrink-0 rounded-2xl overflow-hidden bg-gradient-to-l from-[#3D1CC4] via-[#5430E6] to-[#6D47F5] text-white shadow-sm">
                     <img
@@ -1132,14 +1219,13 @@ export default function App() {
                       referrerPolicy="no-referrer"
                       className="absolute inset-0 w-full h-full object-cover object-left opacity-85 pointer-events-none select-none"
                     />
-                    {/* Contrast Scrim so right-side Arabic text is razor-sharp */}
                     <div
                       className="absolute inset-0 bg-gradient-to-l from-[#2E11A5]/95 via-[#4320C7]/85 to-transparent pointer-events-none"
                       aria-hidden="true"
                     />
 
-                    <div className="relative z-10 p-5 sm:p-7 lg:pl-[34%] space-y-4">
-                      <div className="space-y-1.5">
+                    <div className="relative z-10 p-5 sm:p-6 lg:pl-[34%] space-y-3.5">
+                      <div className="space-y-1">
                         <h1 className="text-2xl sm:text-3xl font-bold leading-snug text-balance">
                           مساعدك الذكي في كل وقت
                         </h1>
@@ -1148,7 +1234,6 @@ export default function App() {
                         </p>
                       </div>
 
-                      {/* Inline Hero Prompt Bar */}
                       <div className="flex items-center gap-2 bg-white rounded-full p-1.5 pr-4 shadow-md max-w-xl">
                         <Sparkles className="w-4 h-4 text-[#5028E0] shrink-0" />
                         <input
@@ -1174,7 +1259,6 @@ export default function App() {
                         </button>
                       </div>
 
-                      {/* Quick Action Chips */}
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
@@ -1210,7 +1294,7 @@ export default function App() {
                 {/* Main Interactive Chat Container */}
                 <section className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-xs">
                   {/* Compact Subject & Answer-Style Control Strip */}
-                  <div className="shrink-0 px-4 py-2.5 border-b border-indigo-100/80 dark:border-slate-800 bg-[#FAFBFD] dark:bg-[#0E1325] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="shrink-0 px-4 py-2 border-b border-indigo-100/80 dark:border-slate-800 bg-[#FAFBFD] dark:bg-[#0E1325] flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800">
                         {ANSWER_STYLE_OPTIONS.map((opt) => {
@@ -1292,8 +1376,7 @@ export default function App() {
                         <span className="text-sm">جاري تحميل المحادثة...</span>
                       </div>
                     ) : messages.length === 0 ? (
-                      <div className="py-4 space-y-5">
-                        {/* Sample Conversation Preview & Quick Upload Tiles */}
+                      <div className="py-3 space-y-4">
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                           <button
                             type="button"
@@ -1333,7 +1416,6 @@ export default function App() {
                           </button>
                         </div>
 
-                        {/* Interactive Starter Questions */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           {SUBJECT_OPTIONS.slice(1, 5).map((item) => (
                             <button
@@ -1356,11 +1438,16 @@ export default function App() {
                         </div>
                       </div>
                     ) : (
-                      messages.map((msg) => (
+                      messages.map((msg, idx) => (
                         <MessageBubble
                           key={msg.id}
                           message={msg}
                           onQuickFollowUp={(followUp) => void handleSend(followUp)}
+                          onRetry={
+                            msg.role === 'assistant'
+                              ? () => void handleRetryAtIndex(idx)
+                              : undefined
+                          }
                         />
                       ))
                     )}
@@ -1368,18 +1455,36 @@ export default function App() {
                   </div>
 
                   {/* Bottom Chat Composer */}
-                  <div className="shrink-0 p-3 sm:px-5 sm:pb-3.5 border-t border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#11162A] space-y-2">
+                  <div className="shrink-0 p-3 sm:px-5 sm:pb-3 border-t border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#11162A] space-y-2">
                     {errorBanner && (
                       <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-xs text-rose-700 dark:text-rose-300">
                         <span>{errorBanner}</span>
-                        <button
-                          type="button"
-                          onClick={() => setErrorBanner(null)}
-                          className="p-0.5 hover:text-rose-900"
-                          aria-label="إغلاق التنبيه"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {lastRequestRef.current && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const last = lastRequestRef.current;
+                                if (!last) return;
+                                setErrorBanner(null);
+                                void sendMessageCore(last.prompt, last.attachments);
+                              }}
+                              title="إعادة المحاولة"
+                              aria-label="إعادة المحاولة"
+                              className="w-7 h-7 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center transition-colors"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setErrorBanner(null)}
+                            className="p-1 hover:text-rose-900"
+                            aria-label="إغلاق التنبيه"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -1484,208 +1589,195 @@ export default function App() {
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 px-1">
-                      <span>يمكنك إرفاق الملفات: الصور، الفيديو، PDF، DOCX، أو تسجيل فويس · مجاني 100%</span>
-                      <span className="font-semibold text-slate-700 dark:text-slate-300">
-                        تصميم وتطوير :- محمد رمضان الحرباوي
-                      </span>
+                    <div className="text-[11px] text-center text-slate-500 dark:text-slate-400">
+                      يمكنك إرفاق الملفات: الصور، الفيديو، PDF، المستندات، أو تسجيل فويس · مجاني 100%
                     </div>
                   </div>
                 </section>
               </>
             )}
+
+            {/* Refined Developer Signature Footer Bar */}
+            <footer className="shrink-0 rounded-xl bg-gradient-to-l from-[#EEF0FF] via-white to-[#EEF0FF] dark:from-indigo-950/60 dark:via-[#11162A] dark:to-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/60 px-4 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+              <div className="flex items-center gap-2.5">
+                <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#5028E0] to-[#744BF7] text-white flex items-center justify-center shrink-0">
+                  <Code2 className="w-3.5 h-3.5" />
+                </span>
+                <div className="text-xs sm:text-[13px] font-bold text-slate-800 dark:text-slate-100">
+                  تصميم وتطوير :- <span className="text-[#5028E0] dark:text-indigo-300">محمد رمضان الحرباوي</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('features')}
+                  className="hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors"
+                >
+                  المميزات
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('faq')}
+                  className="hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors"
+                >
+                  الأسئلة الشائعة
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('support')}
+                  className="hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors font-semibold"
+                >
+                  الدعم الفني
+                </button>
+              </div>
+            </footer>
           </main>
 
-          {/* Side Features & Quick Launch Column (Left in RTL, matching mockup) */}
-          <aside
-            ref={featuresRef}
-            className="hidden xl:flex flex-col w-72 shrink-0 gap-3.5 overflow-y-auto"
-          >
-            {/* Features Panel */}
-            <div className="bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-xs">
-              <div className="px-4 py-3 bg-gradient-to-l from-[#5028E0] to-[#744BF7] text-white font-bold text-sm text-center">
-                مميزاتنا
-              </div>
-              <div className="p-3 space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('home');
-                    setModel('gemini-4-hydrogen');
-                    textareaRef.current?.focus();
-                  }}
-                  className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
-                >
-                  <span className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-500 flex items-center justify-center shrink-0">
-                    <Zap className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      إجابة دقيقة وسريعة
+          {/* Side Features Panel (shown alongside chat workspace on xl screens) */}
+          {!isFullPageTab && (
+            <aside className="hidden xl:flex flex-col w-72 shrink-0 gap-3.5 overflow-y-auto">
+              <div className="bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-xs">
+                <div className="px-4 py-3 bg-gradient-to-l from-[#5028E0] to-[#744BF7] text-white font-bold text-sm flex items-center justify-between">
+                  <span>مميزاتنا</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('features')}
+                    className="text-[11px] text-indigo-100 hover:text-white underline"
+                  >
+                    عرض الكل
+                  </button>
+                </div>
+                <div className="p-3 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('home');
+                      setModel('gemini-4-hydrogen');
+                      textareaRef.current?.focus();
+                    }}
+                    className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-500 flex items-center justify-center shrink-0">
+                      <Zap className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        إجابة دقيقة وسريعة
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        تحقق مضاعف في ثوانٍ معدودة
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      معلومات موثوقة وتحقق مضاعف في ثوانٍ
-                    </div>
-                  </div>
-                </button>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    openPickerWithAccept('image/*,video/*,application/pdf,.txt,.md,.csv,.py,.js')
-                  }
-                  className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
-                >
-                  <span className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-400 flex items-center justify-center shrink-0">
-                    <FileText className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      دعم الصور والفيديو والملفات
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      ارفع أسئلتك واحصل على حل فوري
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('home');
-                    setMode('baccalaureate');
-                    setAnswerStyle('grade');
-                    textareaRef.current?.focus();
-                  }}
-                  className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
-                >
-                  <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      تصحيح إجابات البكالوريا
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      فحص حلك واكتشاف الأخطاء بدقة
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('docs');
-                  }}
-                  className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
-                >
-                  <span className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
-                    <PenLine className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      جميع المواد والمناهج
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      رياضيات، فيزياء، كيمياء، فلسفة وبرمجة
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (user) {
-                      setActiveTab('history');
-                    } else {
-                      void handleSignIn();
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openPickerWithAccept('image/*,video/*,application/pdf,.txt,.md,.csv,.py,.js')
                     }
-                  }}
-                  className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
-                >
-                  <span className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                    <MessageSquare className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      حفظ المحادثات مجاناً
+                    className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-400 flex items-center justify-center shrink-0">
+                      <FileText className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        دعم الصور والفيديو والملفات
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        ارفع أسئلتك واحصل على حل فوري
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      مزامنة سحابية دائمة لكل دروسك
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('home');
+                      setMode('baccalaureate');
+                      setAnswerStyle('grade');
+                      textareaRef.current?.focus();
+                    }}
+                    className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        تصحيح إجابات البكالوريا
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        فحص حلك واكتشاف الأخطاء بدقة
+                      </div>
                     </div>
-                  </div>
-                </button>
-              </div>
-            </div>
+                  </button>
 
-            {/* Rocket Free Launch Card (Replaces paid upgrade with free unlimited access) */}
-            <button
-              type="button"
-              onClick={handleNewConversation}
-              className="relative rounded-2xl overflow-hidden bg-gradient-to-l from-[#4A25D9] to-[#6E47F5] text-white p-4 text-right flex items-center justify-between gap-3 shadow-xs hover:brightness-105 transition-all"
-            >
-              <div className="space-y-1 z-10">
-                <div className="text-sm font-bold leading-snug">
-                  ابدأ الآن مجاناً!
-                </div>
-                <div className="text-[11px] text-indigo-100 leading-relaxed">
-                  اكتشف قوة المساعد الذكي في حل جميع الأسئلة بلا حدود
-                </div>
-              </div>
-              <img
-                src={ROCKET_IMAGE_URL}
-                alt="انطلق الآن"
-                referrerPolicy="no-referrer"
-                className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-sm"
-              />
-            </button>
-          </aside>
-        </div>
-      </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('docs')}
+                    className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                      <PenLine className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        جميع المواد والمناهج
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        رياضيات، فيزياء، كيمياء وبرمجة
+                      </div>
+                    </div>
+                  </button>
 
-      {/* FAQ Modal */}
-      {showFaqModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4"
-          onClick={() => setShowFaqModal(false)}
-        >
-          <div
-            className="bg-white dark:bg-[#11162A] border border-indigo-100 dark:border-slate-800 rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
-                <HelpCircle className="w-5 h-5 text-[#5028E0]" />
-                <span>الأسئلة الشائعة</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('support')}
+                    className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                      <MessageSquare className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        دعم فني مباشر
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        تواصل معنا واحصل على رد سريع
+                      </div>
+                    </div>
+                  </button>
+                </div>
               </div>
+
               <button
                 type="button"
-                onClick={() => setShowFaqModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                aria-label="إغلاق"
+                onClick={handleNewConversation}
+                className="relative rounded-2xl overflow-hidden bg-gradient-to-l from-[#4A25D9] to-[#6E47F5] text-white p-4 text-right flex items-center justify-between gap-3 shadow-xs hover:brightness-105 transition-all"
               >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              {FAQ_ITEMS.map((item) => (
-                <div
-                  key={item.q}
-                  className="p-3.5 rounded-xl bg-[#F6F7FC] dark:bg-slate-900 border border-indigo-100/80 dark:border-slate-800 space-y-1"
-                >
-                  <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
-                    {item.q}
+                <div className="space-y-1 z-10">
+                  <div className="text-sm font-bold leading-snug">
+                    ابدأ الآن مجاناً!
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {item.a}
-                  </p>
+                  <div className="text-[11px] text-indigo-100 leading-relaxed">
+                    اكتشف قوة المساعد الذكي في حل جميع الأسئلة بلا حدود
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
+                <img
+                  src={ROCKET_IMAGE_URL}
+                  alt="انطلق الآن"
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-sm"
+                />
+              </button>
+            </aside>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

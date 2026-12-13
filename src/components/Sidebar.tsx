@@ -5,8 +5,10 @@ import {
   FileText,
   FolderOpen,
   GraduationCap,
+  HelpCircle,
   History,
   Home,
+  LifeBuoy,
   LogIn,
   LogOut,
   MessageSquare,
@@ -14,12 +16,23 @@ import {
   Plus,
   Search,
   Settings,
+  ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import type { ConversationSummary } from '../types/chat';
+import { ADMIN_EMAIL, type ConversationSummary } from '../types/chat';
 
-export type SidebarTab = 'home' | 'files' | 'docs' | 'history' | 'settings';
+export type SidebarTab =
+  | 'home'
+  | 'files'
+  | 'docs'
+  | 'features'
+  | 'faq'
+  | 'support'
+  | 'admin'
+  | 'history'
+  | 'settings';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -70,6 +83,8 @@ export function Sidebar({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
 
+  const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
+
   const filtered = searchQuery.trim()
     ? conversations.filter(
         (c) =>
@@ -90,6 +105,10 @@ export function Sidebar({
     { id: 'home', label: 'الدردشة الرئيسية', icon: Home },
     { id: 'files', label: 'ملفاتي والوسائط', icon: FolderOpen },
     { id: 'docs', label: 'مواد البكالوريا', icon: FileText },
+    { id: 'features', label: 'المميزات', icon: Sparkles },
+    { id: 'faq', label: 'الأسئلة الشائعة', icon: HelpCircle },
+    { id: 'support', label: 'الدعم الفني', icon: LifeBuoy },
+    ...(isAdmin ? [{ id: 'admin' as SidebarTab, label: 'لوحة تحكم الإدارة', icon: ShieldCheck }] : []),
     { id: 'history', label: 'المحادثات السابقة', icon: History },
     { id: 'settings', label: 'الإعدادات', icon: Settings },
   ];
@@ -109,7 +128,6 @@ export function Sidebar({
           isOpen ? 'translate-x-0' : 'translate-x-full lg:hidden'
         }`}
       >
-        {/* Mobile header close */}
         <div className="p-3.5 border-b border-indigo-100/80 dark:border-slate-800 flex items-center justify-between lg:hidden">
           <span className="font-bold text-base text-slate-900 dark:text-slate-100">مُعِين AI</span>
           <button
@@ -122,8 +140,7 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* Primary CTA + Navigation Links */}
-        <div className="p-3.5 space-y-3">
+        <div className="p-3 space-y-2.5">
           <button
             type="button"
             onClick={() => {
@@ -137,7 +154,7 @@ export function Sidebar({
             <span>محادثة جديدة</span>
           </button>
 
-          <nav className="space-y-1" aria-label="التنقل الجانبي">
+          <nav className="space-y-0.5" aria-label="التنقل الجانبي">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -151,13 +168,17 @@ export function Sidebar({
                       onClose();
                     }
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs sm:text-[13px] font-medium transition-colors whitespace-nowrap ${
                     isActive
                       ? 'bg-[#EEF0FF] dark:bg-indigo-950/70 text-[#5028E0] dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70 font-semibold'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#5028E0] dark:text-indigo-300' : 'text-slate-500 dark:text-slate-400'}`} />
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-[#5028E0] dark:text-indigo-300' : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  />
                   <span className="truncate">{item.label}</span>
                 </button>
               );
@@ -166,8 +187,8 @@ export function Sidebar({
         </div>
 
         {/* Saved Conversations List */}
-        <div className="flex-1 flex flex-col min-h-0 border-t border-indigo-100/70 dark:border-slate-800/80 px-3 py-3">
-          <div className="flex items-center justify-between px-1 mb-2">
+        <div className="flex-1 flex flex-col min-h-0 border-t border-indigo-100/70 dark:border-slate-800/80 px-3 py-2.5">
+          <div className="flex items-center justify-between px-1 mb-1.5">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               سجل المحادثات
             </span>
@@ -192,13 +213,13 @@ export function Sidebar({
           <div className="flex-1 overflow-y-auto space-y-1">
             {!authReady ? (
               <div className="space-y-2 py-1">
-                <div className="h-10 rounded-lg bg-indigo-50 dark:bg-slate-800/70 animate-pulse" />
-                <div className="h-10 rounded-lg bg-indigo-50 dark:bg-slate-800/70 animate-pulse" />
+                <div className="h-9 rounded-lg bg-indigo-50 dark:bg-slate-800/70 animate-pulse" />
+                <div className="h-9 rounded-lg bg-indigo-50 dark:bg-slate-800/70 animate-pulse" />
               </div>
             ) : !user ? (
-              <div className="p-3.5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#F7F8FE] dark:bg-slate-900/70 text-center space-y-2.5 mt-1">
-                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                  سجّل الدخول بحساب Google لحفظ جميع محادثاتك وملفاتك مجاناً والرجوع إليها في أي وقت.
+              <div className="p-3 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#F7F8FE] dark:bg-slate-900/70 text-center space-y-2 mt-1">
+                <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                  سجّل الدخول بحساب Google لحفظ جميع محادثاتك ودروسك تلقائياً.
                 </p>
                 <button
                   type="button"
@@ -211,7 +232,7 @@ export function Sidebar({
                 </button>
               </div>
             ) : filtered.length === 0 ? (
-              <div className="py-6 px-3 text-center">
+              <div className="py-5 px-3 text-center">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {searchQuery ? 'لا توجد نتائج مطابقة.' : 'لا توجد محادثات محفوظة بعد.'}
                 </p>
@@ -308,8 +329,8 @@ export function Sidebar({
           </div>
         </div>
 
-        {/* Bottom Free Status + Account Box */}
-        <div className="p-3 border-t border-indigo-100/80 dark:border-slate-800 space-y-2.5">
+        {/* Account & Free Badge */}
+        <div className="p-3 border-t border-indigo-100/80 dark:border-slate-800">
           {user ? (
             <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-[#F4F5FB] dark:bg-slate-900 border border-indigo-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -330,7 +351,7 @@ export function Sidebar({
                     {user.displayName || 'طالب مسجل'}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    حساب مجاني غير محدود
+                    {isAdmin ? 'حساب الإدارة المعتمد' : 'حساب مجاني غير محدود'}
                   </div>
                 </div>
               </div>
@@ -345,9 +366,9 @@ export function Sidebar({
               </button>
             </div>
           ) : (
-            <div className="px-3 py-2.5 rounded-xl bg-[#EEF0FF]/70 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/50 text-center">
+            <div className="px-3 py-2 rounded-xl bg-[#EEF0FF]/70 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/50 text-center">
               <div className="text-xs font-semibold text-[#5028E0] dark:text-indigo-300">
-                متاح مجاناً للجميع 100%
+                مجاني بالكامل 100%
               </div>
               <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                 بدون اشتراكات أو حدود استخدام
