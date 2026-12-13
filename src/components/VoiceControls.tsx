@@ -168,12 +168,12 @@ export function VoiceControls({
 
   if (recordedAudio) {
     return (
-      <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800">
+      <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800">
         <button
           type="button"
           onClick={handleAttachAsVoiceNote}
           disabled={transcribing}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#5028E0] hover:bg-[#4320C7] text-white text-xs font-medium transition-colors whitespace-nowrap"
           title="إرفاق الفويس مباشرة ليفهمه المساعد"
         >
           <Send className="w-3 h-3" />
@@ -211,7 +211,7 @@ export function VoiceControls({
       disabled={disabled}
       title="تسجيل رسالة صوتية"
       aria-label="تسجيل رسالة صوتية"
-      className="p-2.5 rounded-xl text-slate-500 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+      className="p-2.5 rounded-xl text-slate-500 hover:text-[#5028E0] dark:text-slate-400 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
     >
       <Mic className="w-5 h-5" />
     </button>

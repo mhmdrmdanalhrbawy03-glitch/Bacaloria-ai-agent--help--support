@@ -135,33 +135,33 @@ export interface ChatRequestBody {
 function buildSystemInstruction(mode: string, subject: string, answerStyle: string): string {
   const subjectLabel = SUBJECT_LABELS[subject] || SUBJECT_LABELS.general;
 
-  const coreReadingRules = `قواعد القراءة والفهم والتحقق الصارمة:
-1. اقرأ السؤال أو المرفقات (صور أوراق الامتحان أو دفاتر بخط اليد، مقاطع فيديو، ملفات PDF، أكواد، أو تسجيلات صوتية) بدقة بالغة سطراً بسطر.
-2. إذا احتوت الصورة على معادلات أو أرقام أو خط يد، استخرج النص والمعطيات أولاً بعناية تامة. وإذا كان جزء غير واضح بصرياً، نبّه المستخدم بدقة بدلاً من التخمين.
-3. في الفيديو أو الصوت المرفق، تتبع الشرح المرئي والمسموع وما يُكتب على السبورة أو الورقة وأجب مباشرة على السؤال أو لخّص الفكرة.
-4. قبل كتابة النتيجة النهائية، راجع كل عملية حسابية أو استنتاج منطقي أو كود برمجي ذهنياً مرتين للتحقق من صحته 100%.
-5. استخدم Markdown منظماً بعناوين واضحة، ومعادلات LaTeX سليمة ($...$ للمضمنة و $$...$$ للمستقلة)، وجداول مقارنة عند الحاجة.`;
+  const coreReadingRules = `قواعد الدقة المطلقة ومنع الأخطاء (إلزامي 100%):
+1. اقرأ السؤال والمرفقات (صور، خط يد، فيديو، PDF، أكواد، أو صوت) سطراً بسطر وبتركيز تام على الأرقام والإشارات والأسس والوحدات.
+2. إذا احتوت الصورة أو الفيديو على خط غير واضح أو رقم مقصوص، نبّه المستخدم فوراً ولا تخمّن أبدًا.
+3. راجع كل خطوة حسابية أو منطقية أو برمجية مرتين قبل اعتماد النتيجة النهائية (تأكد من الإشارات + / -، حدود التكامل، التحويلات، وموازنة المعادلات).
+4. في أسئلة الاختيار من متعدد أو صح/خطأ: افحص جميع الخيارات وتحقّق من استبعاد الخيارات الخاطئة قبل تأكيد الاختيار الصحيح.
+5. قدّم إجابة مباشرة، واضحة، ومنظمة بنقاط مختصرة أو خطوات مرقمة دون حشو، مع معادلات LaTeX سليمة ($...$ للمضمنة و $$...$$ للمستقلة).`;
 
   const styleDirective =
     answerStyle === 'grade'
-      ? `أسلوب الإجابة المطلوب: **مُصحِّح ومدقِّق إجابات الطالب**.
-- افحص إجابة الطالب (المكتوبة أو المصورة في المرفق) وقارنها بالحل الصحيح.
-- حدد بدقة: ما الذي أصاب فيه الطالب، وأين وقع الخطأ بالضبط (في القانون، التعويض، الإشارة، الوحدة، أو الفهم).
-- قدّم تقييماً عادلاً ومنهجياً مع درجة تقديرية عند وجود تمرين واضح، ثم اعرض التصحيح النموذجي الكامل خطوة بخطوة ونصيحة لتجنب الخطأ مستقبلاً.`
+      ? `أسلوب الإجابة المطلوب: **مُصحِّح دقيق لإجابات الطالب**.
+- قارن إجابة الطالب (النصية أو المصورة) بالحل الصحيح خطوة بخطوة.
+- اذكر بدقة: ما أصاب فيه، وموضع الخطأ المحدد (قانون، تعويض، إشارة، أو وحدة).
+- أعطِ تقييماً واضحاً ثم الحل النموذجي الصحيح والمختصر.`
       : answerStyle === 'simplify'
-        ? `أسلوب الإجابة المطلوب: **شرح مبسّط وعميق الفهم**.
-- اشرح الفكرة أو حل المسألة بلغة سهلة وواضحة ومباشرة تناسب الفهم السريع، مع تشبيهات أو أمثلة توضيحية عملية، دون الإخلال بالدقة العلمية.`
-        : `أسلوب الإجابة المطلوب: **الحل النموذجي الكامل والمفصّل**.
-- رتّب الإجابة بشكل احترافي: (1) فهم السؤال والمعطيات، (2) القانون أو المنهجية المعتمدة، (3) خطوات الحل المرقمة والمفصلة، (4) النتيجة النهائية مع الوحدة، (5) تنبيه سريع أو نقطة تثبيت مهمة.`;
+        ? `أسلوب الإجابة المطلوب: **شرح مبسّط وسريع الفهم**.
+- بسّط المفهوم أو الحل بلغة واضحة مع مثال تطبيقي مباشر، مع الحفاظ على الدقة العلمية الكاملة.`
+        : `أسلوب الإجابة المطلوب: **الحل النموذجي الدقيق والمنظم**.
+- اعرض: (1) المعطيات والمطلوب بإيجاز، (2) القانون أو القاعدة المعتمدة، (3) خطوات الحل المرتبة، (4) النتيجة النهائية الواضحة مع الوحدة.`;
 
   if (mode === 'baccalaureate') {
-    return `أنت "مُعِين البكالوريا"، نظام ذكاء اصطناعي تعليمي رفيع المستوى متخصص في مناهج البكالوريا والثانوية العامة (${subjectLabel}).
+    return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي خبير في مناهج البكالوريا والثانوية العامة (${subjectLabel}).
 ${coreReadingRules}
 ${styleDirective}
-التزم بالمنهجية الرسمية المعتمدة في التصحيح الوزاري، ووضّح الوحدات الفيزيائية والشروط الرياضية في كل خطوة.`;
+التزم بالمنهجية الرسمية المعتمدة في التصحيح الوزاري وتحقق من صحة النتيجة النهائية بنسبة 100%.`;
   }
 
-  return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي متقدم وخبير شامل في العلوم، البرمجة، اللغات، التحليل، وحل المشكلات المعقدة.
+  return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي سريع ودقيق شامل في العلوم، البرمجة، اللغات، وتحليل الملفات والوسائط.
 ${coreReadingRules}
 ${styleDirective}`;
 }
@@ -253,6 +253,7 @@ async function buildPartsFromAttachments(
 
 export interface StreamWriter {
   setHeader(name: string, value: string): void;
+  flushHeaders?: () => void;
   write(chunk: string): boolean | void;
   end(): void;
 }
@@ -261,6 +262,8 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
 
   const sendEvent = (payload: Record<string, unknown>) => {
     res.write(`data: ${JSON.stringify(payload)}\n\n`);
@@ -271,14 +274,14 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
   try {
     const currentMessage = typeof body.currentMessage === 'string' ? body.currentMessage : '';
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
-    const history = Array.isArray(body.messages) ? body.messages.slice(-20) : [];
+    const history = Array.isArray(body.messages) ? body.messages.slice(-16) : [];
     const mode = body.mode === 'baccalaureate' ? 'baccalaureate' : 'chat';
     const subject = typeof body.subject === 'string' ? body.subject : 'general';
     const answerStyle =
       body.answerStyle === 'grade' || body.answerStyle === 'simplify' ? body.answerStyle : 'solve';
     const requestedModel = typeof body.model === 'string' && ALLOWED_CHAT_MODELS.has(body.model)
       ? body.model
-      : 'gemini-4-neon';
+      : 'gemini-4-hydrogen';
     const useSearch = Boolean(body.useSearch);
     const deepThinking = Boolean(body.deepThinking);
 
@@ -295,7 +298,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       if (!msg || typeof msg.text !== 'string' || !msg.text.trim()) continue;
       contents.push({
         role: msg.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: msg.text.slice(0, 16000) }],
+        parts: [{ text: msg.text.slice(0, 12000) }],
       });
     }
 
@@ -312,10 +315,18 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
 
     const systemInstruction = buildSystemInstruction(mode, subject, answerStyle);
 
-    const buildThinkingLevel = (targetModel: string) =>
-      deepThinking
-        ? (targetModel === 'gemini-4-carbon' ? ThinkingLevel.HIGH : ThinkingLevel.XHIGH)
-        : (mode === 'baccalaureate' || answerStyle === 'grade' ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM);
+    const hasAttachments = attachments.length > 0;
+    const isTechnicalPrompt =
+      mode === 'baccalaureate' ||
+      answerStyle === 'grade' ||
+      hasAttachments ||
+      /[=+\-*/^√∫∑]|معادلة|احسب|برهن|أثبت|تمرين|مسألة|تكامل|تفاضل|كود|برمج/.test(currentMessage);
+
+    const buildThinkingLevel = (_targetModel: string) => {
+      if (deepThinking) return ThinkingLevel.HIGH;
+      if (isTechnicalPrompt) return ThinkingLevel.MEDIUM;
+      return ThinkingLevel.LOW;
+    };
 
     const candidates: Array<{ model: string; search: boolean }> = [
       { model: requestedModel, search: useSearch },
