@@ -312,36 +312,84 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
 
     const systemInstruction = buildSystemInstruction(mode, subject, answerStyle);
 
-    const thinkingLevel = deepThinking
-      ? (requestedModel === 'gemini-4-carbon' ? ThinkingLevel.HIGH : ThinkingLevel.XHIGH)
-      : (mode === 'baccalaureate' || answerStyle === 'grade' ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM);
+    const buildThinkingLevel = (targetModel: string) =>
+      deepThinking
+        ? (targetModel === 'gemini-4-carbon' ? ThinkingLevel.HIGH : ThinkingLevel.XHIGH)
+        : (mode === 'baccalaureate' || answerStyle === 'grade' ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM);
 
-    const stream = await ai.models.generateContentStream({
-      model: requestedModel,
-      contents,
-      config: {
-        systemInstruction,
-        thinkingConfig: { thinkingLevel },
-        ...(useSearch ? { tools: [{ googleSearch: {} }] } : {}),
-      },
+    const candidates: Array<{ model: string; search: boolean }> = [
+      { model: requestedModel, search: useSearch },
+    ];
+    if (useSearch) {
+      candidates.push({ model: requestedModel, search: false });
+    }
+    if (requestedModel !== 'gemini-4-hydrogen') {
+      candidates.push({ model: 'gemini-4-hydrogen', search: false });
+    }
+    candidates.push({ model: 'gemini-3.8-flash', search: false });
+
+    const seen = new Set<string>();
+    const uniqueCandidates = candidates.filter((c) => {
+      const key = `${c.model}:${c.search}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
     });
 
+    let activeModel = requestedModel;
     const sourceUrls = new Map<string, string>();
+    let streamedAnyChunk = false;
+    let lastErr: unknown = null;
 
-    for await (const chunk of stream) {
-      if (chunk.text) {
-        sendEvent({ type: 'chunk', text: chunk.text });
-      }
-      const chunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
-      if (Array.isArray(chunks)) {
-        for (const item of chunks) {
-          const uri = item?.web?.uri;
-          const title = item?.web?.title;
-          if (typeof uri === 'string' && uri.startsWith('http')) {
-            sourceUrls.set(uri, typeof title === 'string' && title ? title : uri);
+    for (let i = 0; i < uniqueCandidates.length; i += 1) {
+      const candidate = uniqueCandidates[i];
+      activeModel = candidate.model;
+      try {
+        const stream = await ai.models.generateContentStream({
+          model: candidate.model,
+          contents,
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: buildThinkingLevel(candidate.model) },
+            ...(candidate.search ? { tools: [{ googleSearch: {} }] } : {}),
+          },
+        });
+
+        for await (const chunk of stream) {
+          if (chunk.text) {
+            streamedAnyChunk = true;
+            sendEvent({ type: 'chunk', text: chunk.text });
+          }
+          const chunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
+          if (Array.isArray(chunks)) {
+            for (const item of chunks) {
+              const uri = item?.web?.uri;
+              const title = item?.web?.title;
+              if (typeof uri === 'string' && uri.startsWith('http')) {
+                sourceUrls.set(uri, typeof title === 'string' && title ? title : uri);
+              }
+            }
           }
         }
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        const raw = err instanceof Error ? err.message : String(err);
+        const isRetryable =
+          raw.includes('RESOURCE_EXHAUSTED') ||
+          raw.includes('429') ||
+          raw.includes('quota') ||
+          raw.includes('NOT_FOUND') ||
+          raw.includes('404');
+        if (streamedAnyChunk || !isRetryable || i === uniqueCandidates.length - 1) {
+          throw err;
+        }
       }
+    }
+
+    if (lastErr) {
+      throw lastErr;
     }
 
     const sources = Array.from(sourceUrls.entries())
@@ -350,7 +398,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
 
     sendEvent({
       type: 'done',
-      model: requestedModel,
+      model: activeModel,
       sources,
     });
     res.end();
@@ -385,23 +433,36 @@ export async function handleTranscribe(body: { audioBase64?: string; mimeType?: 
 
   try {
     const ai = getAiClient();
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-transcribe',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType,
-              data: audioBase64,
-            },
-          },
-          {
-            text: 'انسخ هذا التسجيل الصوتي بدقة تامة بلغته الأصلية (العربية أو الإنجليزية أو الفرنسية) دون إضافة تعليقات.',
-          },
-        ],
+    const parts: Part[] = [
+      {
+        inlineData: {
+          mimeType,
+          data: audioBase64,
+        },
       },
-    });
-    return { status: 200, payload: { text: (response.text || '').trim() } };
+      {
+        text: 'انسخ هذا التسجيل الصوتي بدقة تامة بلغته الأصلية (العربية أو الإنجليزية أو الفرنسية) دون إضافة تعليقات.',
+      },
+    ];
+
+    const transcribeModels = ['gemini-3.5-transcribe', 'gemini-4-hydrogen', 'gemini-3.8-flash'];
+    let lastErr: unknown = null;
+    for (const modelName of transcribeModels) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: { parts },
+        });
+        return { status: 200, payload: { text: (response.text || '').trim() } };
+      } catch (err) {
+        lastErr = err;
+        const raw = err instanceof Error ? err.message : String(err);
+        if (raw === 'MISSING_API_KEY' || raw.includes('API_KEY_INVALID') || raw.includes('API key not valid')) {
+          throw err;
+        }
+      }
+    }
+    throw lastErr;
   } catch (err) {
     const formatted = formatGeminiError(err);
     return { status: formatted.status, payload: { error: formatted.message, code: formatted.code } };
