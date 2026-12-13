@@ -51,7 +51,22 @@ function CodeBlock({
   );
 }
 
+function normalizeMathDelimiters(raw: string): string {
+  // Split around fenced code blocks so code examples remain untouched
+  const segments = raw.split(/(```[\s\S]*?```)/g);
+  return segments
+    .map((seg, i) => {
+      if (i % 2 === 1) return seg;
+      return seg
+        .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `\n$$\n${String(inner).trim()}\n$$\n`)
+        .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner) => `$${String(inner).trim()}$`);
+    })
+    .join('');
+}
+
 export function MarkdownRenderer({ content }: MarkdownRendererProps) {
+  const prepared = normalizeMathDelimiters(content);
+
   return (
     <div className="markdown-prose text-slate-900 dark:text-slate-100">
       <ReactMarkdown
@@ -94,7 +109,7 @@ export function MarkdownRenderer({ content }: MarkdownRendererProps) {
           },
         }}
       >
-        {content}
+        {prepared}
       </ReactMarkdown>
     </div>
   );

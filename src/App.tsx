@@ -254,6 +254,15 @@ export default function App() {
   const [isSending, setIsSending] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [guestMessageCount, setGuestMessageCount] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('moeen_guest_msg_count') || '0');
+      return Number.isFinite(saved) && saved > 0 ? saved : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [showAuthGateModal, setShowAuthGateModal] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -262,6 +271,8 @@ export default function App() {
   const lastRequestRef = useRef<{ prompt: string; attachments: LocalAttachment[] } | null>(null);
 
   const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
+  const isGuestLimitReached =
+    !user && (guestMessageCount >= 1 || messages.some((m) => m.role === 'user' && !m.isStreaming));
 
   useEffect(() => {
     const root = document.documentElement;
@@ -373,6 +384,7 @@ export default function App() {
     setErrorBanner(null);
     try {
       await signInWithGooglePopup();
+      setShowAuthGateModal(false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('unauthorized-domain')) {
@@ -561,6 +573,11 @@ export default function App() {
     if (isSending) return;
     if (!textToSend && currentAttachments.length === 0) return;
 
+    if (isGuestLimitReached) {
+      setShowAuthGateModal(true);
+      return;
+    }
+
     setActiveTab('home');
     setErrorBanner(null);
     setIsSending(true);
@@ -617,12 +634,20 @@ export default function App() {
 
     try {
       if (user && appendUserMessage) {
+        const hadExistingUnsaved = !convId && baseMessages.length > 0;
         convId = await ensureConversationInCloud(
-          textToSend || currentAttachments[0]?.name || 'محادثة جديدة',
+          (hadExistingUnsaved ? baseMessages[0]?.content : textToSend) ||
+            currentAttachments[0]?.name ||
+            'محادثة جديدة',
           mode,
           activeModelLabel
         );
         if (convId) {
+          if (hadExistingUnsaved) {
+            for (const priorMsg of baseMessages) {
+              await saveMessageDoc(convId, user.uid, priorMsg);
+            }
+          }
           await saveMessageDoc(convId, user.uid, userMsg);
         }
       }
@@ -725,6 +750,18 @@ export default function App() {
         prev.map((m) => (m.id === assistantMsgId ? finishedAssistant : m))
       );
 
+      if (!user && accumulated.trim().length > 0) {
+        setGuestMessageCount((prev) => {
+          const next = Math.max(prev, 1);
+          try {
+            localStorage.setItem('moeen_guest_msg_count', String(next));
+          } catch {
+            // Ignore storage error
+          }
+          return next;
+        });
+      }
+
       if (user && convId) {
         await saveMessageDoc(convId, user.uid, finishedAssistant);
         await updateConversationDoc(convId, {
@@ -767,6 +804,10 @@ export default function App() {
 
   const handleSend = async (overridePrompt?: string) => {
     if (isSending) return;
+    if (isGuestLimitReached) {
+      setShowAuthGateModal(true);
+      return;
+    }
     const textToSend = (overridePrompt ?? inputText).trim();
     const currentAttachments = overridePrompt && !attachments.length ? [] : [...attachments];
     if (!textToSend && currentAttachments.length === 0) return;
@@ -778,6 +819,10 @@ export default function App() {
 
   const handleRetryAtIndex = async (assistantIndex: number) => {
     if (isSending) return;
+    if (isGuestLimitReached) {
+      setShowAuthGateModal(true);
+      return;
+    }
     const precedingUserIdx = assistantIndex - 1;
     const prevUserMsg = messages[precedingUserIdx];
     if (!prevUserMsg || prevUserMsg.role !== 'user') {
@@ -810,6 +855,10 @@ export default function App() {
   };
 
   const handleHeroSubmit = () => {
+    if (isGuestLimitReached) {
+      setShowAuthGateModal(true);
+      return;
+    }
     const val = heroPrompt.trim();
     if (!val) {
       textareaRef.current?.focus();
@@ -1338,8 +1387,8 @@ export default function App() {
                 {/* Main Interactive Chat Container */}
                 <section className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-xs">
                   {/* Compact Subject & Answer-Style Control Strip */}
-                  <div className="shrink-0 px-4 py-2 border-b border-indigo-100/80 dark:border-slate-800 bg-[#FAFBFD] dark:bg-[#0E1325] flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="shrink-0 px-4 py-2.5 border-b border-indigo-100/80 dark:border-slate-800 bg-[#FAFBFD] dark:bg-[#0E1325] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
                       <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800">
                         {ANSWER_STYLE_OPTIONS.map((opt) => {
                           const Icon = opt.icon;
@@ -1390,7 +1439,7 @@ export default function App() {
                             ? 'bg-indigo-50 dark:bg-indigo-950/60 border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
                             : 'bg-white dark:bg-slate-900 border-indigo-100 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
                         }`}
-                        title="تفعيل تحقق إضافي للمسائل الصعبة"
+                        title="تفعيل تحقق إضافي للمسائل المعقدة"
                       >
                         <Brain className="w-3.5 h-3.5" />
                         <span>تحقق فائق</span>
@@ -1413,228 +1462,280 @@ export default function App() {
                   </div>
 
                   {/* Scrollable Messages Area */}
-                  <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+                  <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
                     {loadingMessages ? (
                       <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-slate-500">
                         <Loader2 className="w-6 h-6 animate-spin text-[#5028E0]" />
                         <span className="text-sm">جاري تحميل المحادثة...</span>
                       </div>
                     ) : messages.length === 0 ? (
-                      <div className="py-3 space-y-4">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="max-w-3xl mx-auto py-2 space-y-4">
+                        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-1">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">
+                            ابدأ بسؤال سريع أو ارفع مسألتك
+                          </span>
+                          {!user && (
+                            <span className="text-[#5028E0] dark:text-indigo-300 font-medium">
+                              {isGuestLimitReached
+                                ? 'سجّل الدخول للمتابعة مجاناً'
+                                : 'الرسالة الأولى متاحة بدون تسجيل'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <button
                             type="button"
-                            onClick={() => openPickerWithAccept('image/*')}
-                            className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#F8F9FE] dark:bg-slate-900 hover:border-[#5028E0] transition-colors text-center"
+                            onClick={() => {
+                              setSubject('physics');
+                              void handleSend(SUBJECT_OPTIONS[2].samplePrompt);
+                            }}
+                            className="text-right p-4 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-colors space-y-1.5"
                           >
-                            <ImageIcon className="w-5 h-5 text-[#5028E0] dark:text-indigo-400" />
-                            <span className="text-xs font-semibold">رفع صورة سؤال</span>
+                            <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
+                              مسألة فيزياء بالخطوات والوحدات
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                              {SUBJECT_OPTIONS[2].samplePrompt}
+                            </p>
                           </button>
+
                           <button
                             type="button"
-                            onClick={() => openPickerWithAccept('video/*')}
-                            className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#F8F9FE] dark:bg-slate-900 hover:border-[#5028E0] transition-colors text-center"
+                            onClick={() => {
+                              setSubject('math');
+                              void handleSend(
+                                'ادرس تغيرات الدالة f(x) = (x² - 1)e^x واحسب نهاياتها عند الأطراف مع جدول التغيرات.'
+                              );
+                            }}
+                            className="text-right p-4 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-colors space-y-1.5"
                           >
-                            <Film className="w-5 h-5 text-[#5028E0] dark:text-indigo-400" />
-                            <span className="text-xs font-semibold">تحليل فيديو</span>
+                            <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
+                              حل مسألة رياضيات وتحقق كامل
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                              ادرس تغيرات الدالة f(x) = (x² - 1)e^x واحسب نهاياتها عند الأطراف مع جدول التغيرات.
+                            </p>
                           </button>
+
                           <button
                             type="button"
                             onClick={() =>
                               openPickerWithAccept(
-                                'application/pdf,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css'
+                                'image/*,application/pdf,.txt,.md,.csv,.json,.py,.js,.ts'
                               )
                             }
-                            className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#F8F9FE] dark:bg-slate-900 hover:border-[#5028E0] transition-colors text-center"
+                            className="text-right p-4 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-colors flex items-start gap-3"
                           >
-                            <FileText className="w-5 h-5 text-[#5028E0] dark:text-indigo-400" />
-                            <span className="text-xs font-semibold">ملف PDF / مستند</span>
+                            <span className="w-9 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center shrink-0">
+                              <ImageIcon className="w-4 h-4" />
+                            </span>
+                            <div className="space-y-1">
+                              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                                ارفع صورة تمرين أو PDF
+                              </div>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                قراءة المعطيات والمعادلات من الورقة أو خط اليد وحلها بدقة
+                              </p>
+                            </div>
                           </button>
+
                           <button
                             type="button"
-                            onClick={() => textareaRef.current?.focus()}
-                            className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#F8F9FE] dark:bg-slate-900 hover:border-[#5028E0] transition-colors text-center"
+                            onClick={() => {
+                              setAnswerStyle('grade');
+                              textareaRef.current?.focus();
+                            }}
+                            className="text-right p-4 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-colors flex items-start gap-3"
                           >
-                            <Mic className="w-5 h-5 text-[#5028E0] dark:text-indigo-400" />
-                            <span className="text-xs font-semibold">رسالة صوتية</span>
+                            <span className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center shrink-0">
+                              <CheckCircle2 className="w-4 h-4" />
+                            </span>
+                            <div className="space-y-1">
+                              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                                تصحيح إجابتك في الامتحان
+                              </div>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                اكتب أو صوّر حلك لنكتشف الخطأ ونكتب الحل النموذجي الكامل
+                              </p>
+                            </div>
                           </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {SUBJECT_OPTIONS.slice(1, 5).map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => {
-                                setSubject(item.id);
-                                void handleSend(item.samplePrompt);
-                              }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-colors space-y-1"
-                            >
-                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
-                                تمرين في {item.label}
-                              </div>
-                              <div className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
-                                {item.samplePrompt}
-                              </div>
-                            </button>
-                          ))}
                         </div>
                       </div>
                     ) : (
-                      messages.map((msg, idx) => (
-                        <MessageBubble
-                          key={msg.id}
-                          message={msg}
-                          onQuickFollowUp={(followUp) => void handleSend(followUp)}
-                          onRetry={
-                            msg.role === 'assistant'
-                              ? () => void handleRetryAtIndex(idx)
-                              : undefined
-                          }
-                        />
-                      ))
+                      <div className="max-w-3xl mx-auto w-full space-y-5">
+                        {messages.map((msg, idx) => (
+                          <MessageBubble
+                            key={msg.id}
+                            message={msg}
+                            userPhotoUrl={user?.photoURL}
+                            onQuickFollowUp={(followUp) => void handleSend(followUp)}
+                            onRetry={
+                              msg.role === 'assistant'
+                                ? () => void handleRetryAtIndex(idx)
+                                : undefined
+                            }
+                          />
+                        ))}
+                      </div>
                     )}
                     <div ref={messagesEndRef} />
                   </div>
 
                   {/* Bottom Chat Composer */}
-                  <div className="shrink-0 p-3 sm:px-5 sm:pb-3 border-t border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#11162A] space-y-2">
-                    {errorBanner && (
-                      <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-xs text-rose-700 dark:text-rose-300">
-                        <span>{errorBanner}</span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {lastRequestRef.current && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const last = lastRequestRef.current;
-                                if (!last) return;
-                                setErrorBanner(null);
-                                void sendMessageCore(last.prompt, last.attachments);
-                              }}
-                              title="إعادة المحاولة"
-                              aria-label="إعادة المحاولة"
-                              className="w-7 h-7 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center transition-colors"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                  <div className="shrink-0 p-3 sm:px-6 sm:pb-3.5 border-t border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#11162A] space-y-2.5">
+                    <div className="max-w-3xl mx-auto w-full space-y-2">
+                      {isGuestLimitReached && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-xs">
+                          <span className="font-medium text-slate-800 dark:text-slate-100">
+                            انتهت رسالتك التجريبية المجانية — سجّل الدخول للمتابعة وحفظ جميع محادثاتك مجاناً.
+                          </span>
                           <button
                             type="button"
-                            onClick={() => setErrorBanner(null)}
-                            className="p-1 hover:text-rose-900"
-                            aria-label="إغلاق التنبيه"
+                            onClick={handleSignIn}
+                            disabled={isSigningIn}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#5028E0] hover:bg-[#4320C7] text-white font-semibold shrink-0 transition-colors disabled:opacity-60"
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <LogIn className="w-3.5 h-3.5" />
+                            <span>{isSigningIn ? 'جاري الدخول...' : 'تسجيل الدخول بـ Google'}</span>
                           </button>
                         </div>
-                      </div>
-                    )}
+                      )}
 
-                    {attachments.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {attachments.map((att) => (
-                          <div
-                            key={att.id}
-                            className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#F4F5FB] dark:bg-slate-900 border border-indigo-100 dark:border-slate-700 text-xs"
-                          >
-                            {att.kind === 'image' && att.previewUrl ? (
-                              <img
-                                src={att.previewUrl}
-                                alt={att.name}
-                                className="w-7 h-7 rounded object-cover"
-                              />
-                            ) : att.kind === 'video' ? (
-                              <Film className="w-4 h-4 text-[#5028E0]" />
-                            ) : att.kind === 'audio' ? (
-                              <Mic className="w-4 h-4 text-[#5028E0]" />
-                            ) : (
-                              <FileText className="w-4 h-4 text-[#5028E0]" />
+                      {errorBanner && (
+                        <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-xs text-rose-700 dark:text-rose-300">
+                          <span>{errorBanner}</span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {lastRequestRef.current && !isGuestLimitReached && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const last = lastRequestRef.current;
+                                  if (!last) return;
+                                  setErrorBanner(null);
+                                  void sendMessageCore(last.prompt, last.attachments);
+                                }}
+                                title="إعادة المحاولة"
+                                aria-label="إعادة المحاولة"
+                                className="w-7 h-7 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center transition-colors"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </button>
                             )}
-                            <div className="min-w-0">
-                              <div className="max-w-[130px] truncate font-medium">{att.name}</div>
-                              <div className="text-[10px] text-slate-500 tabular-nums">
-                                {formatFileSize(att.sizeBytes)}
-                              </div>
-                            </div>
                             <button
                               type="button"
-                              onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
-                              className="p-0.5 text-slate-400 hover:text-rose-600"
-                              aria-label={`إزالة ${att.name}`}
+                              onClick={() => setErrorBanner(null)}
+                              className="p-1 hover:text-rose-900"
+                              aria-label="إغلاق التنبيه"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="flex items-end gap-1.5 p-1.5 rounded-2xl border border-indigo-200 dark:border-slate-700 bg-[#F9FAFF] dark:bg-slate-900 focus-within:border-[#5028E0] focus-within:ring-2 focus-within:ring-indigo-500/20 transition-all">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openPickerWithAccept(
-                            'image/*,video/*,audio/*,application/pdf,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css'
-                          )
-                        }
-                        disabled={isSending}
-                        title="إرفاق صور أو فيديو أو PDF أو مستند"
-                        aria-label="إرفاق ملفات"
-                        className="p-2.5 rounded-xl text-slate-500 hover:text-[#5028E0] dark:text-slate-400 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors shrink-0"
-                      >
-                        <Paperclip className="w-5 h-5" />
-                      </button>
-
-                      <VoiceControls
-                        disabled={isSending}
-                        onAttachVoice={(att) => setAttachments((prev) => [...prev, att].slice(0, 6))}
-                        onInsertTranscript={(txt) =>
-                          setInputText((prev) => (prev ? `${prev} ${txt}` : txt))
-                        }
-                        onError={(msg) => setErrorBanner(msg)}
-                      />
-
-                      <textarea
-                        ref={textareaRef}
-                        rows={1}
-                        value={inputText}
-                        onChange={(e) => setInputText(e.target.value)}
-                        onKeyDown={handleKeyDown}
-                        placeholder={
-                          answerStyle === 'grade'
-                            ? 'اكتب إجابتك أو ارفع صورة حلك لمراجعته وتصحيحه...'
-                            : 'اكتب رسالتك هنا، أو أرفق صورة / فيديو / PDF / فويس...'
-                        }
-                        className="flex-1 resize-none bg-transparent py-2.5 px-1 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-36 overflow-y-auto"
-                      />
-
-                      {isSending ? (
-                        <button
-                          type="button"
-                          onClick={handleStopGenerating}
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors shrink-0 whitespace-nowrap"
-                        >
-                          <Square className="w-3.5 h-3.5 fill-current" />
-                          <span>إيقاف</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleSend()}
-                          disabled={!inputText.trim() && attachments.length === 0}
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] disabled:from-slate-300 disabled:to-slate-300 dark:disabled:from-slate-800 dark:disabled:to-slate-800 text-white disabled:text-slate-500 text-xs font-semibold transition-all shrink-0 whitespace-nowrap"
-                          aria-label="إرسال الرسالة"
-                        >
-                          <Send className="w-4 h-4" />
-                          <span>إرسال</span>
-                        </button>
+                        </div>
                       )}
-                    </div>
 
-                    <div className="text-[11px] text-center text-slate-500 dark:text-slate-400">
-                      يمكنك إرفاق الملفات: الصور، الفيديو، PDF، المستندات، أو تسجيل فويس · مجاني 100%
+                      {attachments.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {attachments.map((att) => (
+                            <div
+                              key={att.id}
+                              className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#F4F5FB] dark:bg-slate-900 border border-indigo-100 dark:border-slate-700 text-xs"
+                            >
+                              {att.kind === 'image' && att.previewUrl ? (
+                                <img
+                                  src={att.previewUrl}
+                                  alt={att.name}
+                                  className="w-7 h-7 rounded object-cover"
+                                />
+                              ) : att.kind === 'video' ? (
+                                <Film className="w-4 h-4 text-[#5028E0]" />
+                              ) : att.kind === 'audio' ? (
+                                <Mic className="w-4 h-4 text-[#5028E0]" />
+                              ) : (
+                                <FileText className="w-4 h-4 text-[#5028E0]" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="max-w-[130px] truncate font-medium">{att.name}</div>
+                                <div className="text-[10px] text-slate-500 tabular-nums">
+                                  {formatFileSize(att.sizeBytes)}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                                className="p-0.5 text-slate-400 hover:text-rose-600"
+                                aria-label={`إزالة ${att.name}`}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-end gap-1.5 p-1.5 rounded-2xl border border-indigo-200 dark:border-slate-700 bg-[#F9FAFF] dark:bg-slate-900 focus-within:border-[#5028E0] focus-within:ring-2 focus-within:ring-indigo-500/20 transition-all">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openPickerWithAccept(
+                              'image/*,video/*,audio/*,application/pdf,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css'
+                            )
+                          }
+                          disabled={isSending}
+                          title="إرفاق صور أو فيديو أو PDF أو مستند"
+                          aria-label="إرفاق ملفات"
+                          className="p-2.5 rounded-xl text-slate-500 hover:text-[#5028E0] dark:text-slate-400 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors shrink-0"
+                        >
+                          <Paperclip className="w-5 h-5" />
+                        </button>
+
+                        <VoiceControls
+                          disabled={isSending}
+                          onAttachVoice={(att) => setAttachments((prev) => [...prev, att].slice(0, 6))}
+                          onInsertTranscript={(txt) =>
+                            setInputText((prev) => (prev ? `${prev} ${txt}` : txt))
+                          }
+                          onError={(msg) => setErrorBanner(msg)}
+                        />
+
+                        <textarea
+                          ref={textareaRef}
+                          rows={1}
+                          value={inputText}
+                          onChange={(e) => setInputText(e.target.value)}
+                          onKeyDown={handleKeyDown}
+                          placeholder={
+                            isGuestLimitReached
+                              ? 'سجّل الدخول بحساب Google لإرسال رسالة جديدة...'
+                              : answerStyle === 'grade'
+                                ? 'اكتب إجابتك أو ارفع صورة حلك لمراجعته وتصحيحه...'
+                                : 'اكتب سؤالك هنا، أو أرفق صورة / فيديو / PDF / فويس...'
+                          }
+                          className="flex-1 resize-none bg-transparent py-2.5 px-1 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-36 overflow-y-auto"
+                        />
+
+                        {isSending ? (
+                          <button
+                            type="button"
+                            onClick={handleStopGenerating}
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors shrink-0 whitespace-nowrap"
+                          >
+                            <Square className="w-3.5 h-3.5 fill-current" />
+                            <span>إيقاف</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleSend()}
+                            disabled={!isGuestLimitReached && !inputText.trim() && attachments.length === 0}
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] disabled:from-slate-300 disabled:to-slate-300 dark:disabled:from-slate-800 dark:disabled:to-slate-800 text-white disabled:text-slate-500 text-xs font-semibold transition-all shrink-0 whitespace-nowrap"
+                            aria-label="إرسال الرسالة"
+                          >
+                            <Send className="w-4 h-4" />
+                            <span>{isGuestLimitReached ? 'سجّل للمتابعة' : 'إرسال'}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </section>
@@ -1822,6 +1923,47 @@ export default function App() {
           )}
         </div>
       </div>
+      {showAuthGateModal && !user && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowAuthGateModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#11162A] border border-indigo-100 dark:border-slate-800 p-6 shadow-xl space-y-4 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#5028E0] to-[#744BF7] text-white flex items-center justify-center mx-auto shadow-sm">
+              <LogIn className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                سجّل الدخول للمتابعة مجاناً
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                لقد استخدمت رسالتك التجريبية الأولى. سجّل الدخول بحساب Google الآن لمواصلة طرح الأسئلة غير المحدودة وحفظ محادثاتك في السحابة.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={handleSignIn}
+                disabled={isSigningIn}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] text-white text-xs sm:text-sm font-semibold transition-all disabled:opacity-60"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>{isSigningIn ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول بحساب Google'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAuthGateModal(false)}
+                className="px-4 py-2.5 rounded-xl border border-indigo-100 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

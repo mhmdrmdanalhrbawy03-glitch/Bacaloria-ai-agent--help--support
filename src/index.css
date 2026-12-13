@@ -31,13 +31,13 @@
 
 .markdown-prose {
   line-height: 1.85;
-  font-size: 0.985rem;
+  font-size: 0.965rem;
   word-break: break-word;
 }
 
 .markdown-prose p {
-  margin-top: 0.65em;
-  margin-bottom: 0.65em;
+  margin-top: 0.55em;
+  margin-bottom: 0.55em;
 }
 
 .markdown-prose p:first-child {
@@ -63,9 +63,9 @@ html.dark .markdown-prose strong {
 .markdown-prose h4 {
   font-weight: 700;
   color: #3d1cc4;
-  margin-top: 1.15em;
-  margin-bottom: 0.45em;
-  line-height: 1.4;
+  margin-top: 1.05em;
+  margin-bottom: 0.4em;
+  line-height: 1.45;
 }
 
 html.dark .markdown-prose h1,
@@ -81,14 +81,14 @@ html.dark .markdown-prose h4 {
   margin-top: 0;
 }
 
-.markdown-prose h1 { font-size: 1.25rem; }
-.markdown-prose h2 { font-size: 1.12rem; }
-.markdown-prose h3 { font-size: 1.02rem; }
+.markdown-prose h1 { font-size: 1.2rem; }
+.markdown-prose h2 { font-size: 1.08rem; }
+.markdown-prose h3 { font-size: 1rem; }
 
 .markdown-prose hr {
-  margin: 0.9em 0;
+  margin: 0.85em 0;
   border: none;
-  border-top: 1px solid #e0e7ff;
+  border-top: 1px solid #e8ebff;
 }
 
 html.dark .markdown-prose hr {
@@ -97,9 +97,9 @@ html.dark .markdown-prose hr {
 
 .markdown-prose ul,
 .markdown-prose ol {
-  margin-top: 0.5em;
-  margin-bottom: 0.8em;
-  padding-inline-start: 1.45rem;
+  margin-top: 0.45em;
+  margin-bottom: 0.75em;
+  padding-inline-start: 1.4rem;
 }
 
 .markdown-prose ul {
@@ -115,36 +115,34 @@ html.dark .markdown-prose hr {
 }
 
 .markdown-prose li + li {
-  margin-top: 0.42em;
+  margin-top: 0.4em;
 }
 
 .markdown-prose blockquote {
   margin: 0.85em 0;
-  padding: 0.75rem 1rem;
-  border-radius: 0.75rem;
+  padding: 0.8rem 1rem;
+  border-radius: 0.85rem;
   border: 1px solid #c7d2fe;
-  border-inline-start: 4px solid #5028e0;
-  background-color: #f4f5ff;
+  background-color: #f3f4ff;
 }
 
 html.dark .markdown-prose blockquote {
   border-color: #312e81;
-  border-inline-start-color: #818cf8;
-  background-color: #151b38;
+  background-color: #151c3a;
 }
 
 .markdown-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 1em 0;
-  font-size: 0.9rem;
+  margin: 0.9em 0;
+  font-size: 0.88rem;
   font-variant-numeric: tabular-nums;
 }
 
 .markdown-prose th,
 .markdown-prose td {
   border: 1px solid #e2e8f0;
-  padding: 0.55rem 0.75rem;
+  padding: 0.5rem 0.75rem;
   text-align: start;
 }
 
@@ -166,19 +164,20 @@ html.dark .markdown-prose th {
   direction: ltr;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0.7rem 0.75rem;
+  padding: 0.75rem 0.9rem;
   margin: 0.65rem 0;
-  border-radius: 0.75rem;
-  background-color: rgba(255, 255, 255, 0.75);
-  border: 1px solid #e0e7ff;
+  border-radius: 0.85rem;
+  background-color: #ffffff;
+  border: 1px solid #e2e6fc;
 }
 
 html.dark .markdown-prose .katex-display {
-  background-color: rgba(15, 23, 42, 0.7);
+  background-color: rgba(15, 23, 42, 0.85);
   border-color: #1e293b;
 }
 
 .markdown-prose .katex {
   direction: ltr;
   unicode-bidi: isolate;
+  font-size: 1.03em;
 }
