@@ -9,12 +9,15 @@ import {
 } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  BookOpen,
   Brain,
+  CheckCircle2,
   FileText,
   Film,
   Globe,
   GraduationCap,
   Image as ImageIcon,
+  Lightbulb,
   Loader2,
   LogIn,
   Menu,
@@ -39,6 +42,7 @@ import {
   updateConversationDoc,
 } from './lib/firebase';
 import type {
+  AnswerStyle,
   BaccalaureateSubject,
   ChatMessageItem,
   ChatModelId,
@@ -63,27 +67,37 @@ const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string }[] = [
   { id: 'cs', label: 'البرمجة' },
 ];
 
+const ANSWER_STYLE_OPTIONS: {
+  id: AnswerStyle;
+  label: string;
+  icon: typeof BookOpen;
+}[] = [
+  { id: 'solve', label: 'حل نموذجي', icon: BookOpen },
+  { id: 'grade', label: 'تصحيح إجابتي', icon: CheckCircle2 },
+  { id: 'simplify', label: 'شرح مبسط', icon: Lightbulb },
+];
+
 const STARTER_PROMPTS: Record<WorkspaceMode, { title: string; subtitle: string; prompt: string }[]> = {
   chat: [
     {
-      title: 'تحليل فيديو أو محاضرة مسجلة',
-      subtitle: 'ارفع مقطع فيديو وسألخّص أهم النقاط وأجيب عن أي سؤال فيه.',
-      prompt: 'شاهد الفيديو المرفق ولخّص المفاهيم الأساسية الواردة فيه مع حل السؤال المطروح.',
+      title: 'تحليل فيديو تعليمي أو محاضرة',
+      subtitle: 'ارفع مقطع فيديو وسألخّص أهم النقاط وأجيب عن أي سؤال ورد فيه.',
+      prompt: 'شاهد الفيديو المرفق بدقة، ولخّص المفاهيم الأساسية الواردة فيه مع حل السؤال المطروح.',
     },
     {
-      title: 'حل وتفسير صورة أو مخطط',
-      subtitle: 'ارفع صورة ورقة امتحان أو رسم بياني أو تجربة عملية.',
-      prompt: 'افحص الصورة المرفقة واشرح المعطيات الظاهرة فيها ثم قدم الإجابة الصحيحة كاملة.',
+      title: 'قراءة وتفسير صورة أو مخطط',
+      subtitle: 'ارفع صورة ورقة امتحان أو دفتر بخط اليد أو رسم بياني.',
+      prompt: 'اقرأ الصورة المرفقة بعناية، واستخرج المعطيات الظاهرة فيها ثم قدّم الحل الصحيح كاملاً.',
+    },
+    {
+      title: 'تصحيح إجابة طالب',
+      subtitle: 'ارفع صورة حلك أو اكتب محاولتك لأصحح الأخطاء وأعطي التقييم.',
+      prompt: 'افحص إجابتي المرفقة خطوة بخطوة، وحدد أي خطأ علمي أو حسابي مع تقديم التصحيح النموذجي.',
     },
     {
       title: 'مراجعة ملف PDF أو كود برمجي',
       subtitle: 'يدعم مستندات PDF والملفات النصية والأكواد بجميع اللغات.',
-      prompt: 'اقرأ الملف المرفق بدقة، واستخرج أهم الأفكار أو أصلح الأخطاء الموجودة فيه.',
-    },
-    {
-      title: 'البحث والتحقق من المعلومات',
-      subtitle: 'شغّل بحث الويب للحصول على إجابات محدثة بمصادر موثقة.',
-      prompt: 'ابحث عن أحدث الطرق الفعالة لتنظيم مراجعة امتحانات البكالوريا واستغلال الوقت.',
+      prompt: 'اقرأ الملف المرفق بدقة، واستخرج أهم الأفكار أو أصلح الأخطاء البرمجية الموجودة فيه.',
     },
   ],
   baccalaureate: [
@@ -117,6 +131,12 @@ function makeId(prefix: string): string {
   return `${prefix}_${rand}`;
 }
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
@@ -139,9 +159,10 @@ export default function App() {
 
   const [mode, setMode] = useState<WorkspaceMode>('baccalaureate');
   const [subject, setSubject] = useState<BaccalaureateSubject>('general');
-  const [model, setModel] = useState<ChatModelId>('gemini-4-hydrogen');
+  const [answerStyle, setAnswerStyle] = useState<AnswerStyle>('solve');
+  const [model, setModel] = useState<ChatModelId>('gemini-4-neon');
   const [useSearch, setUseSearch] = useState(false);
-  const [deepThinking, setDeepThinking] = useState(false);
+  const [deepThinking, setDeepThinking] = useState(true);
 
   const [inputText, setInputText] = useState('');
   const [attachments, setAttachments] = useState<LocalAttachment[]>([]);
@@ -179,7 +200,7 @@ export default function App() {
       setAuthReady(true);
       if (currentUser) {
         try {
-          await syncUserProfile(currentUser);
+          await syncUserProfile(currentUser, 'gemini-4-neon');
         } catch (err) {
           console.error(err);
         }
@@ -366,15 +387,14 @@ export default function App() {
   const handleSend = async (overridePrompt?: string) => {
     if (isSending) return;
     const textToSend = (overridePrompt ?? inputText).trim();
-    const currentAttachments = [...attachments];
+    const currentAttachments = overridePrompt ? [] : [...attachments];
 
     if (!textToSend && currentAttachments.length === 0) return;
 
     setErrorBanner(null);
     setIsSending(true);
 
-    const activeModelLabel =
-      mode === 'baccalaureate' && model === 'gemini-4-hydrogen' ? 'gemini-4-neon' : model;
+    const activeModelLabel: ChatModelId = model;
 
     const userMsg: ChatMessageItem = {
       id: makeId('msg'),
@@ -409,8 +429,10 @@ export default function App() {
     }));
 
     setMessages((prev) => [...prev, userMsg, placeholderAssistant]);
-    if (!overridePrompt) setInputText('');
-    setAttachments([]);
+    if (!overridePrompt) {
+      setInputText('');
+      setAttachments([]);
+    }
 
     let convId: string | null = activeConversationId;
     try {
@@ -438,6 +460,7 @@ export default function App() {
           })),
           mode,
           subject,
+          answerStyle,
           model: activeModelLabel,
           useSearch,
           deepThinking,
@@ -560,7 +583,7 @@ export default function App() {
 
   return (
     <div
-      className="h-screen w-full flex bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden"
+      className="h-screen w-full flex bg-[#FAFBFD] dark:bg-[#090E1A] text-slate-900 dark:text-slate-100 overflow-hidden"
       dir="rtl"
       onDragOver={(e) => {
         e.preventDefault();
@@ -595,7 +618,7 @@ export default function App() {
         )}
 
         {/* Top Workspace Header */}
-        <header className="h-14 shrink-0 border-b border-slate-200 dark:border-slate-800 px-4 flex items-center justify-between gap-4 bg-white/95 dark:bg-slate-950/95 backdrop-blur">
+        <header className="h-14 shrink-0 border-b border-slate-200/90 dark:border-slate-800 px-4 flex items-center justify-between gap-4 bg-white/95 dark:bg-slate-950/95 backdrop-blur">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -606,11 +629,11 @@ export default function App() {
               <Menu className="w-5 h-5" />
             </button>
 
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setMode('baccalaureate')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   mode === 'baccalaureate'
                     ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -622,7 +645,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setMode('chat')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   mode === 'chat'
                     ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -661,7 +684,7 @@ export default function App() {
 
         {/* Subject Filter Strip in Baccalaureate Mode */}
         {mode === 'baccalaureate' && (
-          <div className="shrink-0 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/50 px-4 py-2 overflow-x-auto">
+          <div className="shrink-0 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/50 px-4 py-2 overflow-x-auto">
             <div className="max-w-3xl mx-auto flex items-center gap-1.5">
               {SUBJECT_OPTIONS.map((item) => {
                 const active = subject === item.id;
@@ -693,9 +716,9 @@ export default function App() {
                 <span className="text-sm">جاري تحميل المحادثة...</span>
               </div>
             ) : messages.length === 0 ? (
-              <div className="py-8 sm:py-14 space-y-8">
-                <div className="space-y-3 text-center max-w-xl mx-auto">
-                  <div className="w-12 h-12 rounded-2xl bg-teal-700 text-white flex items-center justify-center mx-auto shadow-xs">
+              <div className="py-6 sm:py-12 space-y-8">
+                <div className="space-y-3.5 text-center max-w-2xl mx-auto">
+                  <div className="w-12 h-12 rounded-2xl bg-teal-700 text-white flex items-center justify-center mx-auto">
                     {mode === 'baccalaureate' ? (
                       <GraduationCap className="w-6 h-6" />
                     ) : (
@@ -704,47 +727,47 @@ export default function App() {
                   </div>
                   <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 text-balance leading-snug">
                     {mode === 'baccalaureate'
-                      ? 'مساعد البكالوريا الذكي لجميع المواد'
-                      : 'مساعدك الذكي لفهم الأسئلة والملفات'}
+                      ? 'نظام البكالوريا الذكي لقراءة الأسئلة وتصحيح الإجابات'
+                      : 'مساعدك الذكي المتقدم لقراءة الأسئلة وفهم الملفات'}
                   </h1>
                   <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    ارفع صورة التمرين أو مقطع فيديو الشرح أو ملف PDF، أو أرسل فويس بصوتك — وسأحلّل المحتوى وأجيبك بدقة خطوة بخطوة.
+                    ارفع صورة التمرين أو ورقة إجابتك أو مقطع فيديو شرح أو ملف PDF أو سجّل فويس — يقرأها النظام بدقة ويحلها أو يصححها لك خطوة بخطوة.
                   </p>
                 </div>
 
                 {/* Quick Media Upload Shortcuts */}
-                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <button
                     type="button"
                     onClick={() => openPickerWithAccept('image/*')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:border-teal-600/50 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                    className="flex flex-col items-center justify-center gap-2 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-teal-600/60 transition-colors text-center"
                   >
-                    <ImageIcon className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                    <span>رفع صورة سؤال</span>
+                    <ImageIcon className="w-5 h-5 text-teal-700 dark:text-teal-400" />
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">صورة سؤال أو إجابة</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openPickerWithAccept('video/*')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:border-teal-600/50 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                    className="flex flex-col items-center justify-center gap-2 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-teal-600/60 transition-colors text-center"
                   >
-                    <Film className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                    <span>رفع فيديو للفهم</span>
+                    <Film className="w-5 h-5 text-teal-700 dark:text-teal-400" />
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">فيديو شرح أو تمرين</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openPickerWithAccept('application/pdf,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:border-teal-600/50 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                    className="flex flex-col items-center justify-center gap-2 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-teal-600/60 transition-colors text-center"
                   >
-                    <FileText className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                    <span>رفع ملف أو PDF</span>
+                    <FileText className="w-5 h-5 text-teal-700 dark:text-teal-400" />
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">ملف PDF أو مستند</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => textareaRef.current?.focus()}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:border-teal-600/50 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                    className="flex flex-col items-center justify-center gap-2 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-teal-600/60 transition-colors text-center"
                   >
-                    <Mic className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                    <span>اسأل بالصوت أو النص</span>
+                    <Mic className="w-5 h-5 text-teal-700 dark:text-teal-400" />
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">سؤال صوتي أو نصي</span>
                   </button>
                 </div>
 
@@ -758,7 +781,7 @@ export default function App() {
                         setInputText(item.prompt);
                         textareaRef.current?.focus();
                       }}
-                      className="text-right p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-900 hover:border-teal-600/40 transition-colors space-y-1.5"
+                      className="text-right p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-teal-600/50 transition-colors space-y-1.5"
                     >
                       <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                         {item.title}
@@ -771,14 +794,20 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              messages.map((msg) => <MessageBubble key={msg.id} message={msg} />)
+              messages.map((msg) => (
+                <MessageBubble
+                  key={msg.id}
+                  message={msg}
+                  onQuickFollowUp={(followUp) => void handleSend(followUp)}
+                />
+              ))
             )}
             <div ref={messagesEndRef} />
           </div>
         </main>
 
         {/* Bottom Composer */}
-        <footer className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 sm:px-6 py-3">
+        <footer className="shrink-0 border-t border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 sm:px-6 pt-3 pb-2.5">
           <div className="max-w-3xl mx-auto space-y-2.5">
             {errorBanner && (
               <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-xs text-rose-700 dark:text-rose-300">
@@ -794,20 +823,44 @@ export default function App() {
               </div>
             )}
 
-            {/* Controls Row */}
+            {/* Answer Style + Reasoning Controls Row */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                  {ANSWER_STYLE_OPTIONS.map((opt) => {
+                    const Icon = opt.icon;
+                    const active = answerStyle === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setAnswerStyle(opt.id)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <select
                   value={model}
                   onChange={(e) => setModel(e.target.value as ChatModelId)}
                   aria-label="اختيار النموذج"
                   className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600/30"
                 >
-                  <option value="gemini-4-hydrogen">السرعة والدقة (Hydrogen)</option>
-                  <option value="gemini-4-neon">حلول متفوقة (Neon)</option>
-                  <option value="gemini-4-carbon">تفكير عميق للبرهان (Carbon)</option>
+                  <option value="gemini-4-neon">متفوق (Neon)</option>
+                  <option value="gemini-4-carbon">تفكير عميق (Carbon)</option>
+                  <option value="gemini-4-hydrogen">سريع (Hydrogen)</option>
                 </select>
+              </div>
 
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setUseSearch((v) => !v)}
@@ -831,15 +884,9 @@ export default function App() {
                   }`}
                 >
                   <Brain className="w-3.5 h-3.5" />
-                  <span>تحليل أعمق</span>
+                  <span>تحليل دقيق</span>
                 </button>
               </div>
-
-              {!user && authReady && (
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  وضع الضيف · سجّل دخولك لحفظ سجل المحادثات
-                </span>
-              )}
             </div>
 
             {/* Staged Attachments Preview */}
@@ -863,9 +910,14 @@ export default function App() {
                     ) : (
                       <FileText className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
                     )}
-                    <span className="max-w-[150px] truncate text-slate-700 dark:text-slate-200">
-                      {att.name}
-                    </span>
+                    <div className="min-w-0">
+                      <div className="max-w-[140px] truncate text-slate-700 dark:text-slate-200 font-medium">
+                        {att.name}
+                      </div>
+                      <div className="text-[10px] text-slate-500 tabular-nums">
+                        {formatFileSize(att.sizeBytes)}
+                      </div>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
@@ -921,9 +973,11 @@ export default function App() {
                 onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={
-                  mode === 'baccalaureate'
-                    ? 'اكتب سؤالك أو ارفع صورة أو فيديو المسألة أو ملف PDF أو فويس...'
-                    : 'اكتب سؤالك هنا، أو أرفق صورة / فيديو / ملف / فويس...'
+                  answerStyle === 'grade'
+                    ? 'اكتب إجابتك أو ارفع صورة حلك لمراجعته وتصحيحه...'
+                    : mode === 'baccalaureate'
+                      ? 'اكتب سؤالك أو ارفع صورة أو فيديو المسألة أو ملف PDF أو فويس...'
+                      : 'اكتب سؤالك هنا، أو أرفق صورة / فيديو / ملف / فويس...'
                 }
                 className="flex-1 resize-none bg-transparent py-2.5 px-1 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-40 overflow-y-auto"
               />
@@ -946,6 +1000,10 @@ export default function App() {
                   </>
                 )}
               </button>
+            </div>
+
+            <div className="pt-0.5 text-center text-xs font-medium text-slate-600 dark:text-slate-400">
+              تصميم وتطوير :- محمد رمضان الحرباوي
             </div>
           </div>
         </footer>

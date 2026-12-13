@@ -107,15 +107,15 @@ const ALLOWED_CHAT_MODELS = new Set([
 ]);
 
 const SUBJECT_LABELS: Record<string, string> = {
-  general: 'جميع المواد الدراسية',
-  math: 'الرياضيات (التحليل، الجبر، الهندسة، الاحتمالات)',
-  physics: 'الفيزياء (الميكانيك، الكهرباء، النووي، الموجات)',
-  chemistry: 'الكيمياء (الأحماض والأسس، الأكسدة والإرجاع، العضوية)',
-  biology: 'العلوم الطبيعية والحياة',
-  philosophy: 'الفلسفة ومنهجية المقالات',
-  arabic: 'اللغة العربية وآدابها والبلاغة والنحو',
-  languages: 'اللغات الأجنبية (الإنجليزية والفرنسية)',
-  cs: 'علوم الحاسوب والبرمجة والخوارزميات',
+  general: 'جميع المواد الدراسية والعلوم العامة',
+  math: 'الرياضيات (التحليل، الدوال، التكامل، الجبر، الهندسة الفضائية، الاحتمالات)',
+  physics: 'الفيزياء (الميكانيك، الكهرباء، التحولات النووية، الموجات، البصريات)',
+  chemistry: 'الكيمياء (الأحماض والأسس، الأكسدة والإرجاع، الحركية الكيميائية، الكيمياء العضوية)',
+  biology: 'العلوم الطبيعية والحياة (الوراثة، المناعة، الاتصال العصبي، التركيب الضوئي)',
+  philosophy: 'الفلسفة (المقالة الجدلية، الاستقصاء بالوضع والرفع، تحليل النصوص)',
+  arabic: 'اللغة العربية وآدابها (النحو، الصرف، البلاغة، العروض، البناء الفكري واللغوي)',
+  languages: 'اللغات الأجنبية (الإنجليزية والفرنسية — القواعد، الفهم، التعبير الكتابي)',
+  cs: 'علوم الحاسوب والبرمجة (الخوارزميات، هياكل البيانات، قواعد البيانات، Python / JS / C++)',
 };
 
 interface AttachmentPayload {
@@ -129,27 +129,38 @@ interface HistoryMessage {
   text: string;
 }
 
-const SYSTEM_INSTRUCTION_GENERAL = `أنت "مُعِين AI"، مساعد ذكاء اصطناعي متقدم وخبير شامل يجيب بدقة عالية ووضوح بالغ باللغة العربية (أو لغة المستخدم).
-قواعد العمل الأساسية:
-1. حل جميع الأسئلة بأقصى درجات الدقة العلمية والمنطقية، وتأكد من صحة كل خطوة حسابية أو برمجية أو معرفية قبل كتابة الإجابة النهائية.
-2. في المسائل الرياضية والفيزيائية والكيميائية، استخدم تنسيق LaTeX الواضح للمعادلات ($...$ للمعادلات المضمنة و $$...$$ للمعادلات المستقلة)، واعرض الخطوات منظمة ومرقمة وصولاً إلى النتيجة النهائية الدقيقة.
-3. عند تحليل الصور أو الفيديوهات أو المستندات (PDF / نصوص / أكواد) أو المقاطع الصوتية المرفقة، افحص كل التفاصيل المرئية والمسموعة والمكتوبة بدقة، واشرح المحتوى أو حل السؤال المطروح فيها مباشرة دون تخمين.
-4. في البرمجة، قدم أكواداً نظيفة وكاملة ومشروحة.
-5. حافظ على تنسيق Markdown منظم بعناوين واضحة ونقاط مرتبة تسهّل القراءة والفهم.`;
-
-function buildBaccalaureateInstruction(subject: string): string {
+function buildSystemInstruction(mode: string, subject: string, answerStyle: string): string {
   const subjectLabel = SUBJECT_LABELS[subject] || SUBJECT_LABELS.general;
-  return `أنت "مُعِين البكالوريا"، أستاذ وخبير أكاديمي متخصص في مناهج البكالوريا والثانوية العامة، والتركيز الحالي على: ${subjectLabel}.
-منهجية الحل الإلزامية:
-1. افحص نص السؤال أو الصورة أو مقطع الفيديو أو ملف الـ PDF أو التسجيل الصوتي المرفق بدقة متناهية، واستخرج المعطيات والمطلوب بوضوح.
-2. تحقق من الحل ذهنياً مرتين للتأكد من خلوه من أي أخطاء حسابية أو مفاهيمية قبل كتابته.
-3. قدم الحل النموذجي وفق منهجية التصحيح الوزاري للبكالوريا:
-   - تحديد المعطيات والقانون أو المبرهنة المستخدمة.
-   - التطبيق العددي أو البرهان خطوة بخطوة باستخدام معادلات LaTeX ($...$ و $$...$$).
-   - إبراز النتيجة النهائية بالوحدة الصحيحة.
-   - إضافة "تذكير سريع" أو "فخ شائع يجب تجنبه" عند الحاجة.
-4. إذا كان السؤال اختياراً من متعدد، اشرح لماذا الإجابة الصحيحة هي الأدق ولماذا الخيارات الأخرى غير صحيحة.
-5. إذا أرفق الطالب فيديو يشرح فيه سؤاله أو يصور مسألة، استمع/شاهد الفيديو بعناية وأجب على ما ورد فيه بالتحديد.`;
+
+  const coreReadingRules = `قواعد القراءة والفهم والتحقق الصارمة:
+1. اقرأ السؤال أو المرفقات (صور أوراق الامتحان أو دفاتر بخط اليد، مقاطع فيديو، ملفات PDF، أكواد، أو تسجيلات صوتية) بدقة بالغة سطراً بسطر.
+2. إذا احتوت الصورة على معادلات أو أرقام أو خط يد، استخرج النص والمعطيات أولاً بعناية تامة. وإذا كان جزء غير واضح بصرياً، نبّه المستخدم بدقة بدلاً من التخمين.
+3. في الفيديو أو الصوت المرفق، تتبع الشرح المرئي والمسموع وما يُكتب على السبورة أو الورقة وأجب مباشرة على السؤال أو لخّص الفكرة.
+4. قبل كتابة النتيجة النهائية، راجع كل عملية حسابية أو استنتاج منطقي أو كود برمجي ذهنياً مرتين للتحقق من صحته 100%.
+5. استخدم Markdown منظماً بعناوين واضحة، ومعادلات LaTeX سليمة ($...$ للمضمنة و $$...$$ للمستقلة)، وجداول مقارنة عند الحاجة.`;
+
+  const styleDirective =
+    answerStyle === 'grade'
+      ? `أسلوب الإجابة المطلوب: **مُصحِّح ومدقِّق إجابات الطالب**.
+- افحص إجابة الطالب (المكتوبة أو المصورة في المرفق) وقارنها بالحل الصحيح.
+- حدد بدقة: ما الذي أصاب فيه الطالب، وأين وقع الخطأ بالضبط (في القانون، التعويض، الإشارة، الوحدة، أو الفهم).
+- قدّم تقييماً عادلاً ومنهجياً مع درجة تقديرية عند وجود تمرين واضح، ثم اعرض التصحيح النموذجي الكامل خطوة بخطوة ونصيحة لتجنب الخطأ مستقبلاً.`
+      : answerStyle === 'simplify'
+        ? `أسلوب الإجابة المطلوب: **شرح مبسّط وعميق الفهم**.
+- اشرح الفكرة أو حل المسألة بلغة سهلة وواضحة ومباشرة تناسب الفهم السريع، مع تشبيهات أو أمثلة توضيحية عملية، دون الإخلال بالدقة العلمية.`
+        : `أسلوب الإجابة المطلوب: **الحل النموذجي الكامل والمفصّل**.
+- رتّب الإجابة بشكل احترافي: (1) فهم السؤال والمعطيات، (2) القانون أو المنهجية المعتمدة، (3) خطوات الحل المرقمة والمفصلة، (4) النتيجة النهائية مع الوحدة، (5) تنبيه سريع أو نقطة تثبيت مهمة.`;
+
+  if (mode === 'baccalaureate') {
+    return `أنت "مُعِين البكالوريا"، نظام ذكاء اصطناعي تعليمي رفيع المستوى متخصص في مناهج البكالوريا والثانوية العامة (${subjectLabel}).
+${coreReadingRules}
+${styleDirective}
+التزم بالمنهجية الرسمية المعتمدة في التصحيح الوزاري، ووضّح علامات الترقيم والوحدات الفيزيائية والشرط الرياضي في كل خطوة.`;
+  }
+
+  return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي متقدم وخبير شامل في العلوم، البرمجة، اللغات، التحليل، وحل المشكلات المعقدة.
+${coreReadingRules}
+${styleDirective}`;
 }
 
 async function buildPartsFromAttachments(
@@ -229,7 +240,9 @@ async function buildPartsFromAttachments(
   if (promptText.trim()) {
     parts.push({ text: promptText.trim() });
   } else if (parts.length > 0) {
-    parts.push({ text: 'افحص المرفقات (صور، فيديو، مستندات، أو تسجيل صوتي) بدقة، وأجب عن السؤال أو اشرح المحتوى بالتفصيل.' });
+    parts.push({
+      text: 'اقرأ المرفقات بدقة كاملة (صور، فيديو، PDF، أو صوت)، استخرج السؤال أو الإجابة المكتوبة فيها، ثم قدّم الحل الصحيح أو التصحيح الكامل خطوة بخطوة.',
+    });
   }
 
   return parts;
@@ -257,6 +270,7 @@ app.post('/api/chat', async (req, res) => {
       attachments?: AttachmentPayload[];
       mode?: string;
       subject?: string;
+      answerStyle?: string;
       model?: string;
       useSearch?: boolean;
       deepThinking?: boolean;
@@ -264,12 +278,14 @@ app.post('/api/chat', async (req, res) => {
 
     const currentMessage = typeof body.currentMessage === 'string' ? body.currentMessage : '';
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
-    const history = Array.isArray(body.messages) ? body.messages.slice(-16) : [];
+    const history = Array.isArray(body.messages) ? body.messages.slice(-20) : [];
     const mode = body.mode === 'baccalaureate' ? 'baccalaureate' : 'chat';
     const subject = typeof body.subject === 'string' ? body.subject : 'general';
+    const answerStyle =
+      body.answerStyle === 'grade' || body.answerStyle === 'simplify' ? body.answerStyle : 'solve';
     const requestedModel = typeof body.model === 'string' && ALLOWED_CHAT_MODELS.has(body.model)
       ? body.model
-      : 'gemini-4-hydrogen';
+      : 'gemini-4-neon';
     const useSearch = Boolean(body.useSearch);
     const deepThinking = Boolean(body.deepThinking);
 
@@ -301,13 +317,11 @@ app.post('/api/chat', async (req, res) => {
       parts: currentParts,
     });
 
-    const systemInstruction = mode === 'baccalaureate'
-      ? buildBaccalaureateInstruction(subject)
-      : SYSTEM_INSTRUCTION_GENERAL;
+    const systemInstruction = buildSystemInstruction(mode, subject, answerStyle);
 
     const thinkingLevel = deepThinking
       ? (requestedModel === 'gemini-4-carbon' ? ThinkingLevel.HIGH : ThinkingLevel.XHIGH)
-      : (mode === 'baccalaureate' ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM);
+      : (mode === 'baccalaureate' || answerStyle === 'grade' ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM);
 
     const stream = await ai.models.generateContentStream({
       model: requestedModel,

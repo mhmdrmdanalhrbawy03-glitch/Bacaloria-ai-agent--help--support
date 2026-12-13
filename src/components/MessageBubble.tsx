@@ -5,16 +5,20 @@ import {
   FileText,
   Film,
   Globe,
+  Lightbulb,
+  ListChecks,
   Loader2,
   Mic,
-  Volume2,
+  Repeat,
   Square,
+  Volume2,
 } from 'lucide-react';
 import type { ChatMessageItem } from '../types/chat';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface MessageBubbleProps {
   message: ChatMessageItem;
+  onQuickFollowUp?: (prompt: string) => void;
 }
 
 const MODEL_NAMES: Record<string, string> = {
@@ -23,7 +27,7 @@ const MODEL_NAMES: Record<string, string> = {
   'gemini-4-carbon': 'التفكير العميق',
 };
 
-export function MessageBubble({ message }: MessageBubbleProps) {
+export function MessageBubble({ message, onQuickFollowUp }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const [ttsState, setTtsState] = useState<'idle' | 'loading' | 'playing'>('idle');
   const [ttsError, setTtsError] = useState<string | null>(null);
@@ -82,7 +86,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   if (isUser) {
     return (
       <div className="flex justify-start">
-        <div className="max-w-3xl w-fit bg-slate-100/90 dark:bg-slate-800/85 text-slate-900 dark:text-slate-100 rounded-2xl px-4 py-3.5 border border-slate-200/80 dark:border-slate-700/70 space-y-3">
+        <div className="max-w-3xl w-fit bg-slate-100 dark:bg-slate-800/85 text-slate-900 dark:text-slate-100 rounded-2xl px-4 py-3.5 border border-slate-200/90 dark:border-slate-700/70 space-y-3">
           {message.localAttachments && message.localAttachments.length > 0 && (
             <div className="flex flex-wrap gap-2.5">
               {message.localAttachments.map((att) =>
@@ -156,14 +160,14 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
   return (
     <div className="flex items-start gap-3.5 max-w-3xl">
-      <div className="w-8 h-8 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+      <div className="w-8 h-8 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0 mt-0.5">
         <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
           <circle cx="12" cy="12" r="2.2" fill="currentColor" />
         </svg>
       </div>
 
-      <div className="flex-1 min-w-0 space-y-3">
+      <div className="flex-1 min-w-0 space-y-3 bg-white dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-4 sm:p-5">
         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
           <span className="font-semibold text-slate-800 dark:text-slate-200">مُعِين AI</span>
           <span aria-hidden="true">·</span>
@@ -177,7 +181,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         ) : message.isStreaming ? (
           <div className="flex items-center gap-2.5 text-sm text-slate-500 dark:text-slate-400 py-1.5">
             <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-400" />
-            <span>يفحص السؤال والمرفقات ويصيغ الحل الصحيح...</span>
+            <span>يقرأ السؤال والمرفقات ويتحقق من صحة الحل...</span>
           </div>
         ) : null}
 
@@ -204,35 +208,66 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         )}
 
         {!message.isStreaming && message.content && (
-          <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-500 dark:text-slate-400">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-teal-600" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'تم النسخ' : 'نسخ'}</span>
-            </button>
+          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-teal-600" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? 'تم النسخ' : 'نسخ'}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={handleSpeak}
-              disabled={ttsState === 'loading'}
-              className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-slate-100 transition-colors disabled:opacity-60"
-            >
-              {ttsState === 'loading' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : ttsState === 'playing' ? (
-                <Square className="w-3.5 h-3.5 text-rose-600" />
-              ) : (
-                <Volume2 className="w-3.5 h-3.5" />
-              )}
-              <span>
-                {ttsState === 'loading' ? 'جاري التحويل...' : ttsState === 'playing' ? 'إيقاف الصوت' : 'استماع'}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={handleSpeak}
+                disabled={ttsState === 'loading'}
+                className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-slate-100 transition-colors disabled:opacity-60"
+              >
+                {ttsState === 'loading' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : ttsState === 'playing' ? (
+                  <Square className="w-3.5 h-3.5 text-rose-600" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {ttsState === 'loading' ? 'جاري التحويل...' : ttsState === 'playing' ? 'إيقاف الصوت' : 'استماع'}
+                </span>
+              </button>
 
-            {ttsError && <span className="text-rose-600 dark:text-rose-400">{ttsError}</span>}
+              {ttsError && <span className="text-rose-600 dark:text-rose-400">{ttsError}</span>}
+            </div>
+
+            {onQuickFollowUp && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onQuickFollowUp('اشرح هذا الحل بأسلوب أبسط وخطوات أوضح للفهم السريع.')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950/50 text-slate-700 dark:text-slate-300 hover:text-teal-800 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                >
+                  <Lightbulb className="w-3 h-3" />
+                  <span>تبسيط</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onQuickFollowUp('أعطني تمريناً مشابهاً لهذا السؤال لأتدرب عليه مع الحل للتحقق لاحقاً.')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950/50 text-slate-700 dark:text-slate-300 hover:text-teal-800 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                >
+                  <Repeat className="w-3 h-3" />
+                  <span>تمرين مشابه</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onQuickFollowUp('لخّص هذه الإجابة في نقاط مركزة للمراجعة السريعة.')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950/50 text-slate-700 dark:text-slate-300 hover:text-teal-800 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                >
+                  <ListChecks className="w-3 h-3" />
+                  <span>تلخيص</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

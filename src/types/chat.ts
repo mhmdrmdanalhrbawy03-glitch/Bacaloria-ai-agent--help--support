@@ -1,5 +1,7 @@
 export type WorkspaceMode = 'chat' | 'baccalaureate';
 
+export type AnswerStyle = 'solve' | 'grade' | 'simplify';
+
 export type BaccalaureateSubject =
   | 'general'
   | 'math'
