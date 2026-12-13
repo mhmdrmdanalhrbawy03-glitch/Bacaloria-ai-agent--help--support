@@ -1,0 +1,137 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    background-color: #ffffff;
+    color: #0f172a;
+  }
+
+  html.dark body {
+    background-color: #0b1120;
+    color: #f1f5f9;
+  }
+
+  code, pre, kbd, samp {
+    font-family: var(--font-mono);
+  }
+}
+
+.markdown-prose {
+  line-height: 1.75;
+  font-size: 0.96875rem;
+  word-break: break-word;
+}
+
+.markdown-prose p {
+  margin-top: 0.65em;
+  margin-bottom: 0.65em;
+}
+
+.markdown-prose p:first-child {
+  margin-top: 0;
+}
+
+.markdown-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-prose h1,
+.markdown-prose h2,
+.markdown-prose h3,
+.markdown-prose h4 {
+  font-weight: 700;
+  margin-top: 1.25em;
+  margin-bottom: 0.5em;
+  line-height: 1.35;
+}
+
+.markdown-prose h1 { font-size: 1.35rem; }
+.markdown-prose h2 { font-size: 1.15rem; }
+.markdown-prose h3 { font-size: 1.025rem; }
+
+.markdown-prose ul,
+.markdown-prose ol {
+  margin-top: 0.5em;
+  margin-bottom: 0.75em;
+  padding-inline-start: 1.5rem;
+}
+
+.markdown-prose ul {
+  list-style-type: disc;
+}
+
+.markdown-prose ol {
+  list-style-type: decimal;
+}
+
+.markdown-prose li + li {
+  margin-top: 0.3em;
+}
+
+.markdown-prose blockquote {
+  margin: 0.85em 0;
+  padding: 0.65rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+}
+
+html.dark .markdown-prose blockquote {
+  border-color: #1e293b;
+  background-color: #111c33;
+}
+
+.markdown-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1em 0;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-prose th,
+.markdown-prose td {
+  border: 1px solid #e2e8f0;
+  padding: 0.5rem 0.75rem;
+  text-align: start;
+}
+
+html.dark .markdown-prose th,
+html.dark .markdown-prose td {
+  border-color: #1e293b;
+}
+
+.markdown-prose th {
+  background-color: #f8fafc;
+  font-weight: 600;
+}
+
+html.dark .markdown-prose th {
+  background-color: #162032;
+}
+
+.markdown-prose .katex-display {
+  direction: ltr;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.75rem 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.markdown-prose .katex {
+  direction: ltr;
+  unicode-bidi: isolate;
+}

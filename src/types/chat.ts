@@ -1,0 +1,57 @@
+export type WorkspaceMode = 'chat' | 'baccalaureate';
+
+export type BaccalaureateSubject =
+  | 'general'
+  | 'math'
+  | 'physics'
+  | 'chemistry'
+  | 'biology'
+  | 'philosophy'
+  | 'arabic'
+  | 'languages'
+  | 'cs';
+
+export type ChatModelId = 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-4-carbon';
+
+export interface LocalAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  data: string; // base64 without prefix
+  previewUrl?: string; // object/data URL for local image, video, or audio preview
+  kind: 'image' | 'video' | 'audio' | 'document';
+}
+
+export interface GroundingSource {
+  title: string;
+  uri: string;
+}
+
+export interface ChatMessageItem {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  mode: WorkspaceMode | 'voice';
+  modelUsed: string;
+  attachmentNames: string[];
+  sources: GroundingSource[];
+  mediaType: 'none' | 'image' | 'video' | 'audio';
+  mediaUrl?: string;
+  mediaCaption?: string;
+  localAttachments?: LocalAttachment[];
+  createdAtMs: number;
+  isStreaming?: boolean;
+}
+
+export interface ConversationSummary {
+  id: string;
+  ownerId: string;
+  title: string;
+  mode: WorkspaceMode;
+  model: string;
+  messageCount: number;
+  lastMessagePreview: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}

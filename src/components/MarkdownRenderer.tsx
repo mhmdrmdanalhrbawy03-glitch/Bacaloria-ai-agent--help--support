@@ -1,0 +1,101 @@
+import { useState, type ComponentPropsWithoutRef } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import { Check, Copy } from 'lucide-react';
+
+interface MarkdownRendererProps {
+  content: string;
+}
+
+function CodeBlock({
+  className,
+  children,
+}: {
+  className?: string;
+  children?: React.ReactNode;
+}) {
+  const [copied, setCopied] = useState(false);
+  const raw = String(children ?? '').replace(/\n$/, '');
+  const match = /language-(\w+)/.exec(className || '');
+  const lang = match ? match[1] : 'code';
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(raw);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  return (
+    <div className="my-3 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100" dir="ltr">
+      <div className="flex items-center justify-between px-4 py-2 bg-slate-900 border-b border-slate-800 text-xs text-slate-400">
+        <span className="font-mono">{lang}</span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors"
+        >
+          {copied ? <Check className="w-3.5 h-3.5 text-teal-400" /> : <Copy className="w-3.5 h-3.5" />}
+          <span>{copied ? 'تم النسخ' : 'نسخ'}</span>
+        </button>
+      </div>
+      <pre className="p-4 overflow-x-auto text-sm leading-relaxed font-mono">
+        <code>{raw}</code>
+      </pre>
+    </div>
+  );
+}
+
+export function MarkdownRenderer({ content }: MarkdownRendererProps) {
+  return (
+    <div className="markdown-prose text-slate-800 dark:text-slate-100">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+        components={{
+          code({ className, children, ...props }: ComponentPropsWithoutRef<'code'>) {
+            const isBlock = Boolean(className?.includes('language-')) || String(children).includes('\n');
+            if (isBlock) {
+              return <CodeBlock className={className}>{children}</CodeBlock>;
+            }
+            return (
+              <code
+                className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-teal-800 dark:text-teal-300 text-[0.88em] font-mono"
+                dir="ltr"
+                {...props}
+              >
+                {children}
+              </code>
+            );
+          },
+          a({ href, children }) {
+            const safeHref =
+              typeof href === 'string' && (href.startsWith('https://') || href.startsWith('http://'))
+                ? href
+                : undefined;
+            if (!safeHref) {
+              return <span>{children}</span>;
+            }
+            return (
+              <a
+                href={safeHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-teal-700 dark:text-teal-400 underline underline-offset-4 hover:text-teal-800 dark:hover:text-teal-300"
+              >
+                {children}
+              </a>
+            );
+          },
+        }}
+      >
+        {content}
+      </ReactMarkdown>
+    </div>
+  );
+}
