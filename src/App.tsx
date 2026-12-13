@@ -26,6 +26,7 @@ import {
   Moon,
   Paperclip,
   Send,
+  Square,
   Sun,
   X,
 } from 'lucide-react';
@@ -137,6 +138,66 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+async function compressImageIfNeeded(file: File): Promise<{ base64: string; mimeType: string; sizeBytes: number; previewUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر قراءة الصورة.'));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (file.size <= 1.8 * 1024 * 1024) {
+        const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+        resolve({
+          base64,
+          mimeType: file.type || 'image/jpeg',
+          sizeBytes: file.size,
+          previewUrl: dataUrl,
+        });
+        return;
+      }
+
+      const img = new Image();
+      img.onerror = () => {
+        const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+        resolve({ base64, mimeType: file.type || 'image/jpeg', sizeBytes: file.size, previewUrl: dataUrl });
+      };
+      img.onload = () => {
+        const maxDim = 2048;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+          resolve({ base64, mimeType: file.type || 'image/jpeg', sizeBytes: file.size, previewUrl: dataUrl });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressedUrl = canvas.toDataURL('image/jpeg', 0.86);
+        const compressedBase64 = compressedUrl.split(',')[1] || '';
+        const estBytes = Math.round((compressedBase64.length * 3) / 4);
+        resolve({
+          base64: compressedBase64,
+          mimeType: 'image/jpeg',
+          sizeBytes: estBytes,
+          previewUrl: compressedUrl,
+        });
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
@@ -173,6 +234,7 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -193,6 +255,13 @@ export default function App() {
       setSidebarOpen(false);
     }
   }, []);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [inputText]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
@@ -235,7 +304,9 @@ export default function App() {
       await signInWithGooglePopup();
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (!msg.includes('popup-closed-by-user')) {
+      if (msg.includes('unauthorized-domain')) {
+        setErrorBanner('يرجى إضافة هذا الدومين في Firebase Console > Authentication > Authorized domains لتفعيل تسجيل الدخول.');
+      } else if (!msg.includes('popup-closed-by-user')) {
         setErrorBanner('تعذر تسجيل الدخول بحساب Google. يرجى السماح بالنوافذ المنبثقة والمحاولة مجدداً.');
       }
     } finally {
@@ -254,6 +325,8 @@ export default function App() {
   };
 
   const handleNewConversation = () => {
+    abortControllerRef.current?.abort();
+    setIsSending(false);
     setActiveConversationId(null);
     setMessages([]);
     setAttachments([]);
@@ -263,6 +336,8 @@ export default function App() {
 
   const handleSelectConversation = async (id: string) => {
     if (!user) return;
+    abortControllerRef.current?.abort();
+    setIsSending(false);
     setActiveConversationId(id);
     setLoadingMessages(true);
     setErrorBanner(null);
@@ -300,7 +375,7 @@ export default function App() {
     }
   };
 
-  const readFilesIntoAttachments = useCallback((files: FileList | File[]) => {
+  const readFilesIntoAttachments = useCallback(async (files: FileList | File[]) => {
     const incomingFiles = Array.from(files).slice(0, 6);
     for (const file of incomingFiles) {
       if (file.size > 45 * 1024 * 1024) {
@@ -309,18 +384,37 @@ export default function App() {
       }
 
       const mime = file.type || 'text/plain';
-      const kind: LocalAttachment['kind'] = mime.startsWith('image/')
-        ? 'image'
-        : mime.startsWith('video/')
-          ? 'video'
-          : mime.startsWith('audio/')
-            ? 'audio'
-            : 'document';
+      if (mime.startsWith('image/')) {
+        try {
+          const compressed = await compressImageIfNeeded(file);
+          setAttachments((prev) =>
+            [
+              ...prev,
+              {
+                id: makeId('att'),
+                name: file.name,
+                mimeType: compressed.mimeType,
+                sizeBytes: compressed.sizeBytes,
+                data: compressed.base64,
+                previewUrl: compressed.previewUrl,
+                kind: 'image' as const,
+              },
+            ].slice(0, 6)
+          );
+        } catch {
+          setErrorBanner(`تعذر قراءة الصورة "${file.name}".`);
+        }
+        continue;
+      }
+
+      const kind: LocalAttachment['kind'] = mime.startsWith('video/')
+        ? 'video'
+        : mime.startsWith('audio/')
+          ? 'audio'
+          : 'document';
 
       const previewUrl =
-        kind === 'image' || kind === 'video' || kind === 'audio'
-          ? URL.createObjectURL(file)
-          : undefined;
+        kind === 'video' || kind === 'audio' ? URL.createObjectURL(file) : undefined;
 
       const reader = new FileReader();
       reader.onload = () => {
@@ -349,7 +443,7 @@ export default function App() {
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.length) {
-      readFilesIntoAttachments(e.target.files);
+      void readFilesIntoAttachments(e.target.files);
       e.target.value = '';
     }
   };
@@ -358,7 +452,7 @@ export default function App() {
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files?.length) {
-      readFilesIntoAttachments(e.dataTransfer.files);
+      void readFilesIntoAttachments(e.dataTransfer.files);
     }
   };
 
@@ -384,6 +478,10 @@ export default function App() {
     return newId;
   };
 
+  const handleStopGenerating = () => {
+    abortControllerRef.current?.abort();
+  };
+
   const handleSend = async (overridePrompt?: string) => {
     if (isSending) return;
     const textToSend = (overridePrompt ?? inputText).trim();
@@ -393,6 +491,9 @@ export default function App() {
 
     setErrorBanner(null);
     setIsSending(true);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     const activeModelLabel: ChatModelId = model;
 
@@ -435,6 +536,10 @@ export default function App() {
     }
 
     let convId: string | null = activeConversationId;
+    let accumulated = '';
+    let finalSources: GroundingSource[] = [];
+    let usedModel: string = activeModelLabel;
+
     try {
       if (user) {
         convId = await ensureConversationInCloud(
@@ -450,6 +555,7 @@ export default function App() {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           messages: historySnapshot,
           currentMessage: textToSend,
@@ -467,6 +573,13 @@ export default function App() {
         }),
       });
 
+      if (!res.ok && !res.headers.get('content-type')?.includes('text/event-stream')) {
+        if (res.status === 413) {
+          throw new Error('حجم الملف المرفق كبير جداً على الخادم السحابي. جرب تقليل حجم الفيديو أو ضغط الملف.');
+        }
+        throw new Error('تعذر الاتصال بالخادم الذكي.');
+      }
+
       if (!res.body) {
         throw new Error('تعذر فتح قناة البث مع الخادم.');
       }
@@ -474,9 +587,6 @@ export default function App() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      let accumulated = '';
-      let finalSources: GroundingSource[] = [];
-      let usedModel: string = activeModelLabel;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -550,20 +660,32 @@ export default function App() {
         });
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء الاتصال بالذكاء الاصطناعي.';
-      setErrorBanner(msg);
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === assistantMsgId
-            ? {
-                ...m,
-                content: `تعذر إتمام الطلب: ${msg}`,
-                isStreaming: false,
-              }
-            : m
-        )
-      );
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        const stoppedContent = accumulated || 'تم إيقاف التوليد.';
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, content: stoppedContent, isStreaming: false }
+              : m
+          )
+        );
+      } else {
+        const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء الاتصال بالذكاء الاصطناعي.';
+        setErrorBanner(msg);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  content: `تعذر إتمام الطلب: ${msg}`,
+                  isStreaming: false,
+                }
+              : m
+          )
+        );
+      }
     } finally {
+      abortControllerRef.current = null;
       setIsSending(false);
     }
   };
@@ -684,7 +806,7 @@ export default function App() {
 
         {/* Subject Filter Strip in Baccalaureate Mode */}
         {mode === 'baccalaureate' && (
-          <div className="shrink-0 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/50 px-4 py-2 overflow-x-auto">
+          <div className="shrink-0 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/75 dark:bg-slate-900/50 px-4 py-2 overflow-x-auto">
             <div className="max-w-3xl mx-auto flex items-center gap-1.5">
               {SUBJECT_OPTIONS.map((item) => {
                 const active = subject === item.id;
@@ -982,24 +1104,26 @@ export default function App() {
                 className="flex-1 resize-none bg-transparent py-2.5 px-1 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-40 overflow-y-auto"
               />
 
-              <button
-                type="button"
-                onClick={() => void handleSend()}
-                disabled={isSending || (!inputText.trim() && attachments.length === 0)}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 dark:disabled:bg-slate-800 text-white disabled:text-slate-500 text-xs font-semibold transition-colors shrink-0 whitespace-nowrap"
-              >
-                {isSending ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>جاري التحليل</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>إرسال</span>
-                  </>
-                )}
-              </button>
+              {isSending ? (
+                <button
+                  type="button"
+                  onClick={handleStopGenerating}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors shrink-0 whitespace-nowrap"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>إيقاف</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleSend()}
+                  disabled={!inputText.trim() && attachments.length === 0}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 dark:disabled:bg-slate-800 text-white disabled:text-slate-500 text-xs font-semibold transition-colors shrink-0 whitespace-nowrap"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>إرسال</span>
+                </button>
+              )}
             </div>
 
             <div className="pt-0.5 text-center text-xs font-medium text-slate-600 dark:text-slate-400">

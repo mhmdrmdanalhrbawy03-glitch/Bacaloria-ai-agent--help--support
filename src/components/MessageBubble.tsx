@@ -12,6 +12,7 @@ import {
   Repeat,
   Square,
   Volume2,
+  X,
 } from 'lucide-react';
 import type { ChatMessageItem } from '../types/chat';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -31,6 +32,7 @@ export function MessageBubble({ message, onQuickFollowUp }: MessageBubbleProps) 
   const [copied, setCopied] = useState(false);
   const [ttsState, setTtsState] = useState<'idle' | 'loading' | 'playing'>('idle');
   const [ttsError, setTtsError] = useState<string | null>(null);
+  const [zoomedImage, setZoomedImage] = useState<{ src: string; alt: string } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const isUser = message.role === 'user';
@@ -85,76 +87,107 @@ export function MessageBubble({ message, onQuickFollowUp }: MessageBubbleProps) 
 
   if (isUser) {
     return (
-      <div className="flex justify-start">
-        <div className="max-w-3xl w-fit bg-slate-100 dark:bg-slate-800/85 text-slate-900 dark:text-slate-100 rounded-2xl px-4 py-3.5 border border-slate-200/90 dark:border-slate-700/70 space-y-3">
-          {message.localAttachments && message.localAttachments.length > 0 && (
-            <div className="flex flex-wrap gap-2.5">
-              {message.localAttachments.map((att) =>
-                att.kind === 'image' && att.previewUrl ? (
-                  <img
-                    key={att.id}
-                    src={att.previewUrl}
-                    alt={att.name}
-                    referrerPolicy="no-referrer"
-                    className="max-h-56 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
-                  />
-                ) : att.kind === 'video' && att.previewUrl ? (
-                  <div
-                    key={att.id}
-                    className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-black max-w-sm"
-                  >
-                    <video
-                      src={att.previewUrl}
-                      controls
-                      playsInline
-                      className="max-h-52 w-full"
-                    />
-                    <div className="px-3 py-1.5 bg-white dark:bg-slate-900 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                      <Film className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                      <span className="truncate">{att.name}</span>
+      <>
+        <div className="flex justify-start">
+          <div className="max-w-3xl w-fit bg-slate-100 dark:bg-slate-800/85 text-slate-900 dark:text-slate-100 rounded-2xl px-4 py-3.5 border border-slate-200/90 dark:border-slate-700/70 space-y-3">
+            {message.localAttachments && message.localAttachments.length > 0 && (
+              <div className="flex flex-wrap gap-2.5">
+                {message.localAttachments.map((att) =>
+                  att.kind === 'image' && att.previewUrl ? (
+                    <button
+                      key={att.id}
+                      type="button"
+                      onClick={() => setZoomedImage({ src: att.previewUrl!, alt: att.name })}
+                      className="block rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    >
+                      <img
+                        src={att.previewUrl}
+                        alt={att.name}
+                        referrerPolicy="no-referrer"
+                        className="max-h-56 object-cover"
+                      />
+                    </button>
+                  ) : att.kind === 'video' && att.previewUrl ? (
+                    <div
+                      key={att.id}
+                      className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-black max-w-sm"
+                    >
+                      <video
+                        src={att.previewUrl}
+                        controls
+                        playsInline
+                        className="max-h-52 w-full"
+                      />
+                      <div className="px-3 py-1.5 bg-white dark:bg-slate-900 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                        <Film className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                        <span className="truncate">{att.name}</span>
+                      </div>
                     </div>
-                  </div>
-                ) : att.kind === 'audio' && att.previewUrl ? (
-                  <div
-                    key={att.id}
-                    className="flex items-center gap-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2"
-                  >
-                    <Mic className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
-                    <audio controls src={att.previewUrl} className="h-8 max-w-[230px]" />
-                  </div>
-                ) : (
-                  <div
-                    key={att.id}
-                    className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-700 dark:text-slate-200"
-                  >
-                    <FileText className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
-                    <span className="truncate max-w-[200px]">{att.name}</span>
-                  </div>
-                )
-              )}
+                  ) : att.kind === 'audio' && att.previewUrl ? (
+                    <div
+                      key={att.id}
+                      className="flex items-center gap-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2"
+                    >
+                      <Mic className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                      <audio controls src={att.previewUrl} className="h-8 max-w-[230px]" />
+                    </div>
+                  ) : (
+                    <div
+                      key={att.id}
+                      className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-700 dark:text-slate-200"
+                    >
+                      <FileText className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                      <span className="truncate max-w-[200px]">{att.name}</span>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+
+            {!message.localAttachments?.length && message.attachmentNames.length > 0 && (
+              <div className="flex flex-wrap gap-3 text-xs text-slate-500 dark:text-slate-400">
+                {message.attachmentNames.map((name, i) => (
+                  <span key={`${name}-${i}`} className="inline-flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                    <span>{name}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {message.content && (
+              <p className="text-[0.95rem] leading-relaxed whitespace-pre-wrap">{message.content}</p>
+            )}
+
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              أنت · {formattedTime}
             </div>
-          )}
-
-          {!message.localAttachments?.length && message.attachmentNames.length > 0 && (
-            <div className="flex flex-wrap gap-3 text-xs text-slate-500 dark:text-slate-400">
-              {message.attachmentNames.map((name, i) => (
-                <span key={`${name}-${i}`} className="inline-flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
-                  <span>{name}</span>
-                </span>
-              ))}
-            </div>
-          )}
-
-          {message.content && (
-            <p className="text-[0.95rem] leading-relaxed whitespace-pre-wrap">{message.content}</p>
-          )}
-
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            أنت · {formattedTime}
           </div>
         </div>
-      </div>
+
+        {zoomedImage && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setZoomedImage(null)}
+          >
+            <button
+              type="button"
+              onClick={() => setZoomedImage(null)}
+              className="absolute top-4 left-4 p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors"
+              aria-label="إغلاق المعاينة"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={zoomedImage.src}
+              alt={zoomedImage.alt}
+              referrerPolicy="no-referrer"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[88vh] max-w-[92vw] rounded-2xl object-contain"
+            />
+          </div>
+        )}
+      </>
     );
   }
 
@@ -167,7 +200,7 @@ export function MessageBubble({ message, onQuickFollowUp }: MessageBubbleProps) 
         </svg>
       </div>
 
-      <div className="flex-1 min-w-0 space-y-3 bg-white dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-4 sm:p-5">
+      <div className="flex-1 min-w-0 space-y-3 bg-white dark:bg-slate-900/60 border border-slate-200/90 dark:border-slate-800/80 rounded-2xl p-4 sm:p-5">
         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
           <span className="font-semibold text-slate-800 dark:text-slate-200">مُعِين AI</span>
           <span aria-hidden="true">·</span>
