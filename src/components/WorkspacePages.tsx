@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Brain,
@@ -11,7 +11,6 @@ import {
   Image as ImageIcon,
   Inbox,
   LifeBuoy,
-  Loader2,
   LogIn,
   MessageSquare,
   Mic,
@@ -27,17 +26,19 @@ import {
 } from 'lucide-react';
 import {
   closeSupportTicketUser,
-  createSupportTicket,
   deleteSupportTicketAdmin,
   replyToSupportTicketAdmin,
+  updateSupportThreadStatusAdmin,
 } from '../lib/firebase';
 import {
   ADMIN_EMAIL,
+  type SupportThreadItem,
   type SupportTicketCategory,
   type SupportTicketItem,
   type SupportTicketStatus,
   type UserProfileSummary,
 } from '../types/chat';
+import { SupportChatPanel } from './SupportChatPanel';
 
 export function FeaturesFullPage({
   onGoToChat,
@@ -305,237 +306,128 @@ export function SupportFullPage({
   user,
   isSigningIn,
   onSignIn,
+  supportThread,
   tickets,
   onOpenAdmin,
 }: {
   user: User | null;
   isSigningIn: boolean;
   onSignIn: () => void;
+  supportThread: SupportThreadItem | null;
   tickets: SupportTicketItem[];
   onOpenAdmin?: () => void;
 }) {
-  const [category, setCategory] = useState<SupportTicketCategory>('question');
-  const [subject, setSubject] = useState('');
-  const [message, setMessage] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-
+  const [showLegacyTickets, setShowLegacyTickets] = useState(false);
   const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!user) return;
-    if (subject.trim().length < 2 || message.trim().length < 4) {
-      setFeedback({ type: 'err', text: 'يرجى كتابة عنوان واضح وتفاصيل الرسالة.' });
-      return;
-    }
-
-    setSubmitting(true);
-    setFeedback(null);
-    try {
-      await createSupportTicket(user, { category, subject, message });
-      setSubject('');
-      setMessage('');
-      setFeedback({ type: 'ok', text: 'تم إرسال رسالتك إلى فريق الدعم بنجاح. ستظهر الإجابة هنا فور الرد.' });
-    } catch {
-      setFeedback({ type: 'err', text: 'تعذر إرسال التذكرة حالياً. حاول مجدداً.' });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   return (
-    <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-100 dark:border-slate-800 pb-5">
+    <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 gap-4 overflow-hidden">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 dark:border-slate-800 pb-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5028E0] dark:text-indigo-300">
             <LifeBuoy className="w-4 h-4" />
-            <span>مركز الدعم الفني والتواصل المباشر</span>
+            <span>محادثة الدعم الفني المباشرة</span>
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            الدعم والمساعدة
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+            الدعم والتواصل المباشر
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-            أرسل استفسارك أو ملاحظتك مباشرة إلى المطور وتابع الردود الفورية هنا.
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            تحدث مباشرة مع الإدارة وأرسل الصور والملفات والتسجيلات الصوتية، وسيصلك الرد فورياً في نفس المحادثة.
           </p>
         </div>
 
-        {isAdmin && onOpenAdmin && (
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] text-white text-xs font-bold shadow-xs"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>فتح لوحة تحكم الإدارة</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {tickets.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowLegacyTickets((v) => !v)}
+              className="px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#5028E0]"
+            >
+              {showLegacyTickets ? 'إخفاء الرسائل السابقة' : `الرسائل المؤرشفة (${tickets.length})`}
+            </button>
+          )}
+          {isAdmin && onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] text-white text-xs font-bold shadow-xs"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>لوحة تحكم الإدارة</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {!user ? (
-        <div className="p-8 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#F8F9FE] dark:bg-slate-900/70 text-center space-y-4 max-w-xl mx-auto">
-          <LifeBuoy className="w-10 h-10 text-[#5028E0] dark:text-indigo-400 mx-auto" />
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            سجّل الدخول لإرسال تذكرة دعم ومتابعة الرد
-          </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-            يرتبط نظام الدعم بحسابك في Google لضمان وصول ردود الإدارة إليك وحفظ سجل رسائلك بأمان.
-          </p>
-          <button
-            type="button"
-            onClick={onSignIn}
-            disabled={isSigningIn}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#5028E0] hover:bg-[#4320C7] text-white text-xs font-semibold transition-colors disabled:opacity-60"
-          >
-            <LogIn className="w-4 h-4" />
-            <span>{isSigningIn ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول بحساب Google'}</span>
-          </button>
+        <div className="flex-1 flex items-center justify-center p-4">
+          <div className="p-8 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#F8F9FE] dark:bg-slate-900/70 text-center space-y-4 max-w-md w-full">
+            <LifeBuoy className="w-10 h-10 text-[#5028E0] dark:text-indigo-400 mx-auto" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              سجّل الدخول لبدء محادثة الدعم المباشرة
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              تتيح لك المحادثة المباشرة إرسال استفساراتك مع الصور والملفات والفويس ومتابعة ردود الإدارة لحظياً.
+            </p>
+            <button
+              type="button"
+              onClick={onSignIn}
+              disabled={isSigningIn}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#5028E0] hover:bg-[#4320C7] text-white text-xs font-semibold transition-colors disabled:opacity-60"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>{isSigningIn ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول بحساب Google'}</span>
+            </button>
+          </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* New Support Ticket Form */}
-          <form
-            onSubmit={handleSubmit}
-            className="lg:col-span-5 p-5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/60 space-y-4 h-fit"
-          >
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              إرسال رسالة دعم جديدة
-            </h2>
+        <div className="flex-1 flex flex-col min-h-0 gap-4">
+          <div className="flex-1 min-h-0">
+            <SupportChatPanel
+              threadId={user.uid}
+              currentUser={user}
+              viewerRole="user"
+              headerTitle="الدعم الفني المباشر · مُعِين AI"
+              headerSubtitle="بإشراف المطور محمد رمضان الحرباوي — يدعم النص والصور والملفات والفويس"
+              hasUnreadForViewer={Boolean(supportThread?.unreadByUser)}
+              emptyStateText="مرحباً بك في محادثة الدعم المباشرة! اكتب استفسارك أو أرفق صورة أو ملفاً أو رسالة صوتية وسيرد عليك الدعم في أقرب وقت."
+            />
+          </div>
 
-            {feedback && (
-              <div
-                className={`p-3 rounded-xl text-xs border ${
-                  feedback.type === 'ok'
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-                }`}
-              >
-                {feedback.text}
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                نوع الطلب
-              </label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as SupportTicketCategory)}
-                className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-              >
-                <option value="question">استفسار عام</option>
-                <option value="bug">مشكلة تقنية</option>
-                <option value="suggestion">اقتراح تطوير</option>
-                <option value="account">الحساب والمحادثات</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                عنوان الرسالة
-              </label>
-              <input
-                type="text"
-                required
-                maxLength={160}
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="مثال: استفسار حول رفع ملف PDF"
-                className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                تفاصيل الرسالة
-              </label>
-              <textarea
-                rows={4}
-                required
-                maxLength={4000}
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="اكتب رسالتك بالتفصيل وسنرد عليك في أقرب وقت..."
-                className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] text-white text-xs font-semibold transition-all disabled:opacity-60"
-            >
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              <span>{submitting ? 'جاري الإرسال...' : 'إرسال إلى الدعم'}</span>
-            </button>
-          </form>
-
-          {/* User's Tickets & Replies */}
-          <div className="lg:col-span-7 space-y-3">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              رسائلك السابقة وردود الإدارة ({tickets.length})
-            </h2>
-
-            {tickets.length === 0 ? (
-              <div className="p-10 rounded-2xl border border-dashed border-indigo-200 dark:border-slate-700 text-center space-y-2">
-                <Inbox className="w-8 h-8 text-slate-400 mx-auto" />
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  لم ترسل أي رسائل دعم بعد.
-                </p>
-              </div>
-            ) : (
-              tickets.map((t) => {
+          {showLegacyTickets && tickets.length > 0 && (
+            <div className="shrink-0 max-h-56 overflow-y-auto space-y-2 pt-2 border-t border-indigo-100 dark:border-slate-800">
+              {tickets.map((t) => {
                 const st = STATUS_LABELS[t.status] || STATUS_LABELS.open;
                 return (
                   <div
                     key={t.id}
-                    className="p-4 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-3"
+                    className="p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/60 space-y-1.5 text-xs"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="font-bold text-sm text-slate-900 dark:text-white">
-                        {t.subject}
-                      </div>
-                      <div className="flex items-center gap-2 text-xs tabular-nums">
-                        <span className="text-slate-500 dark:text-slate-400">
-                          {CATEGORY_LABELS[t.category] || t.category}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className={`font-semibold ${st.cls}`}>{st.label}</span>
-                      </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 dark:text-white">{t.subject}</span>
+                      <span className={`font-semibold ${st.cls}`}>{st.label}</span>
                     </div>
-
-                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-                      {t.message}
-                    </p>
-
-                    {t.adminReply ? (
-                      <div className="p-3.5 rounded-xl bg-[#EEF0FF] dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/70 space-y-1">
-                        <div className="text-[11px] font-bold text-[#5028E0] dark:text-indigo-300">
-                          رد الإدارة ({t.repliedByEmail || ADMIN_EMAIL})
-                        </div>
-                        <p className="text-xs text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap">
-                          {t.adminReply}
-                        </p>
+                    <p className="text-slate-600 dark:text-slate-300">{t.message}</p>
+                    {t.adminReply && (
+                      <div className="p-2.5 rounded-lg bg-[#EEF0FF] dark:bg-indigo-950/60 text-slate-800 dark:text-slate-100">
+                        <strong className="text-[#5028E0] dark:text-indigo-300">رد الإدارة: </strong>
+                        {t.adminReply}
                       </div>
-                    ) : t.status === 'open' ? (
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="text-[11px] text-slate-400">
-                          في انتظار رد الإدارة...
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void closeSupportTicketUser(t.id)}
-                          className="text-[11px] text-slate-500 hover:text-rose-600"
-                        >
-                          إغلاق التذكرة
-                        </button>
-                      </div>
-                    ) : null}
+                    )}
+                    {!t.adminReply && t.status === 'open' && (
+                      <button
+                        type="button"
+                        onClick={() => void closeSupportTicketUser(t.id)}
+                        className="text-[11px] text-slate-500 hover:text-rose-600"
+                      >
+                        إغلاق التذكرة
+                      </button>
+                    )}
                   </div>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -551,14 +443,17 @@ const ADMIN_MODEL_LABELS: Record<string, string> = {
 
 export function AdminDashboardPage({
   user,
+  supportThreads,
   tickets,
   users,
 }: {
   user: User | null;
+  supportThreads: SupportThreadItem[];
   tickets: SupportTicketItem[];
   users: UserProfileSummary[];
 }) {
-  const [adminSection, setAdminSection] = useState<'tickets' | 'users'>('tickets');
+  const [adminSection, setAdminSection] = useState<'chats' | 'users' | 'legacy'>('chats');
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<'all' | SupportTicketStatus>('all');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
@@ -576,12 +471,16 @@ export function AdminDashboardPage({
             صلاحية مقصورة على حساب المدير فقط
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            هذه اللوحة مخصصة لحساب الإدارة المعتمد لإدارة المستخدمين والرد على رسائل الدعم الفني.
+            هذه اللوحة مخصصة لحساب الإدارة المعتمد لإدارة المستخدمين والرد على محادثات الدعم الفني.
           </p>
         </div>
       </div>
     );
   }
+
+  const activeThread =
+    supportThreads.find((t) => t.id === selectedThreadId) || supportThreads[0] || null;
+  const unreadThreadsCount = supportThreads.filter((t) => t.unreadByAdmin).length;
 
   const filteredTickets =
     filterStatus === 'all' ? tickets : tickets.filter((t) => t.status === filterStatus);
@@ -594,9 +493,6 @@ export function AdminDashboardPage({
       u.email.toLowerCase().includes(q)
     );
   });
-
-  const openCount = tickets.filter((t) => t.status === 'open').length;
-  const repliedCount = tickets.filter((t) => t.status === 'replied').length;
 
   const handleSendReply = async (ticket: SupportTicketItem, nextStatus: SupportTicketStatus = 'replied') => {
     const draft = (replyDrafts[ticket.id] ?? ticket.adminReply).trim();
@@ -617,15 +513,19 @@ export function AdminDashboardPage({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-100 dark:border-slate-800 pb-5">
+    <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 gap-4 overflow-hidden">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 dark:border-slate-800 pb-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5028E0] dark:text-indigo-300">
             <ShieldCheck className="w-4 h-4" />
             <span>لوحة تحكم الإدارة الحصرية · {user?.email}</span>
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            {adminSection === 'tickets' ? 'إدارة رسائل الدعم والرد عليها' : 'المستخدمون المسجلون في المنصة'}
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+            {adminSection === 'chats'
+              ? 'محادثات الدعم المباشرة'
+              : adminSection === 'users'
+                ? 'المستخدمون المسجلون في المنصة'
+                : 'سجل التذاكر المؤرشفة'}
           </h1>
         </div>
 
@@ -635,33 +535,38 @@ export function AdminDashboardPage({
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            رسائل الدعم: <strong className="text-slate-900 dark:text-white">{tickets.length}</strong>
+            المحادثات: <strong className="text-slate-900 dark:text-white">{supportThreads.length}</strong>
           </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            بانتظار الرد: <strong className="text-amber-600 dark:text-amber-400">{openCount}</strong>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            تم الرد: <strong className="text-emerald-600 dark:text-emerald-400">{repliedCount}</strong>
-          </span>
+          {unreadThreadsCount > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                رسائل غير مقروءة: <strong className="text-rose-600 dark:text-rose-400">{unreadThreadsCount}</strong>
+              </span>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Main Section Switcher (Support vs Registered Users) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 text-xs">
+      {/* Main Section Switcher */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 text-xs">
           <button
             type="button"
-            onClick={() => setAdminSection('tickets')}
+            onClick={() => setAdminSection('chats')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold transition-colors whitespace-nowrap ${
-              adminSection === 'tickets'
+              adminSection === 'chats'
                 ? 'bg-[#5028E0] text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-300 hover:text-[#5028E0]'
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" />
-            <span>رسائل الدعم ({tickets.length})</span>
+            <span>محادثات الدعم ({supportThreads.length})</span>
+            {unreadThreadsCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px]">
+                {unreadThreadsCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -675,13 +580,144 @@ export function AdminDashboardPage({
             <Users className="w-3.5 h-3.5" />
             <span>المستخدمون المسجلون ({users.length})</span>
           </button>
+          {tickets.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setAdminSection('legacy')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+                adminSection === 'legacy'
+                  ? 'bg-[#5028E0] text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-[#5028E0]'
+              }`}
+            >
+              <Inbox className="w-3.5 h-3.5" />
+              <span>التذاكر السابقة ({tickets.length})</span>
+            </button>
+          )}
         </div>
 
         {notice && <span className="text-xs font-medium text-[#5028E0] dark:text-indigo-300">{notice}</span>}
       </div>
 
-      {adminSection === 'users' ? (
-        <div className="space-y-4">
+      {adminSection === 'chats' ? (
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Threads Inbox List */}
+          <div className="lg:col-span-4 flex flex-col min-h-[200px] max-h-64 lg:max-h-none overflow-y-auto rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/60 p-2.5 space-y-1.5">
+            {supportThreads.length === 0 ? (
+              <div className="py-12 text-center space-y-2">
+                <MessageSquare className="w-8 h-8 text-slate-400 mx-auto" />
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  لا توجد محادثات دعم من المستخدمين بعد
+                </p>
+              </div>
+            ) : (
+              supportThreads.map((thread) => {
+                const isSelected = activeThread?.id === thread.id;
+                const timeStr = new Date(thread.updatedAtMs).toLocaleTimeString('ar-EG', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                });
+                return (
+                  <button
+                    key={thread.id}
+                    type="button"
+                    onClick={() => setSelectedThreadId(thread.id)}
+                    className={`w-full text-right p-3 rounded-xl border transition-all flex items-start gap-2.5 ${
+                      isSelected
+                        ? 'bg-white dark:bg-slate-800 border-[#5028E0] shadow-2xs'
+                        : 'bg-transparent border-transparent hover:bg-white/80 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    {thread.userPhotoURL ? (
+                      <img
+                        src={thread.userPhotoURL}
+                        alt={thread.userName}
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 rounded-full object-cover shrink-0"
+                      />
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-indigo-100 dark:bg-indigo-950 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center shrink-0">
+                        <UserIcon className="w-4 h-4" />
+                      </div>
+                    )}
+
+                    <div className="flex-1 min-w-0 space-y-0.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {thread.userName}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {thread.unreadByAdmin && (
+                            <span className="w-2 h-2 rounded-full bg-rose-500" title="رسالة جديدة" />
+                          )}
+                          <span className="text-[10px] text-slate-400 tabular-nums">{timeStr}</span>
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate" dir="ltr">
+                        {thread.userEmail}
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                        {thread.lastMessagePreview || 'بدء محادثة جديدة'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Active Live Chat Window */}
+          <div className="lg:col-span-8 flex flex-col min-h-0 gap-2">
+            {activeThread && user ? (
+              <>
+                <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-1">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    حساب المستخدم: <strong className="text-slate-800 dark:text-slate-200">{activeThread.userEmail}</strong>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    {(['open', 'replied', 'closed'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => void updateSupportThreadStatusAdmin(activeThread.id, st)}
+                        className={`px-2.5 py-1 rounded-lg border transition-colors ${
+                          activeThread.status === st
+                            ? 'bg-[#5028E0] border-[#5028E0] text-white font-semibold'
+                            : 'border-indigo-100 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#5028E0]'
+                        }`}
+                      >
+                        {st === 'open' ? 'مفتوحة' : st === 'replied' ? 'تم الرد' : 'مغلقة'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex-1 min-h-0">
+                  <SupportChatPanel
+                    threadId={activeThread.id}
+                    currentUser={user}
+                    viewerRole="admin"
+                    headerTitle={activeThread.userName}
+                    headerSubtitle={`${activeThread.userEmail} · محادثة مباشرة`}
+                    hasUnreadForViewer={activeThread.unreadByAdmin}
+                    emptyStateText="لا توجد رسائل في هذه المحادثة بعد."
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="flex-1 flex items-center justify-center rounded-2xl border border-dashed border-indigo-200 dark:border-slate-700 p-8 text-center">
+                <div className="space-y-2">
+                  <MessageSquare className="w-9 h-9 text-slate-400 mx-auto" />
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                    اختر محادثة من القائمة للرد عليها مباشرة بالنص أو الصور أو الملفات أو الفويس
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : adminSection === 'users' ? (
+        <div className="flex-1 overflow-y-auto space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative flex-1 min-w-[220px] max-w-md">
               <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -766,8 +802,7 @@ export function AdminDashboardPage({
           )}
         </div>
       ) : (
-        <>
-          {/* Filter Bar */}
+        <div className="flex-1 overflow-y-auto space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-1 p-1 rounded-xl bg-indigo-50/70 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 text-xs">
               {(
@@ -794,108 +829,88 @@ export function AdminDashboardPage({
             </div>
           </div>
 
-          {/* Tickets List */}
-          {filteredTickets.length === 0 ? (
-            <div className="py-16 text-center rounded-2xl border border-dashed border-indigo-200 dark:border-slate-700 space-y-2">
-              <MessageSquare className="w-9 h-9 text-slate-400 mx-auto" />
-              <div className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                لا توجد رسائل دعم في هذا القسم حالياً
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {filteredTickets.map((ticket) => {
-                const draftVal = replyDrafts[ticket.id] ?? ticket.adminReply;
-                const st = STATUS_LABELS[ticket.status] || STATUS_LABELS.open;
-                const dateStr = new Date(ticket.createdAtMs).toLocaleString('ar-EG', {
-                  dateStyle: 'short',
-                  timeStyle: 'short',
-                });
+          {filteredTickets.map((ticket) => {
+            const draftVal = replyDrafts[ticket.id] ?? ticket.adminReply;
+            const st = STATUS_LABELS[ticket.status] || STATUS_LABELS.open;
+            const dateStr = new Date(ticket.createdAtMs).toLocaleString('ar-EG', {
+              dateStyle: 'short',
+              timeStyle: 'short',
+            });
 
-                return (
-                  <div
-                    key={ticket.id}
-                    className="p-5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 space-y-3.5"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                          {ticket.subject}
-                        </h3>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                          <span className="font-semibold text-slate-700 dark:text-slate-300">
-                            {ticket.userName}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{ticket.userEmail}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{CATEGORY_LABELS[ticket.category] || ticket.category}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{dateStr}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className={`font-semibold ${st.cls}`}>{st.label}</span>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => void deleteSupportTicketAdmin(ticket.id)}
-                        className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                        title="حذف الرسالة"
-                        aria-label="حذف الرسالة"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-white dark:bg-slate-950 border border-indigo-100/80 dark:border-slate-800 text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
-                      {ticket.message}
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="block text-xs font-semibold text-[#5028E0] dark:text-indigo-300">
-                        الرد على المستخدم:
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={draftVal}
-                        onChange={(e) =>
-                          setReplyDrafts((prev) => ({ ...prev, [ticket.id]: e.target.value }))
-                        }
-                        placeholder="اكتب رد الإدارة هنا ليصل مباشرة إلى حساب المستخدم..."
-                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none"
-                      />
-
-                      <div className="flex flex-wrap items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          disabled={savingId === ticket.id}
-                          onClick={() => void handleSendReply(ticket, 'closed')}
-                          className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                        >
-                          حفظ وإغلاق التذكرة
-                        </button>
-                        <button
-                          type="button"
-                          disabled={savingId === ticket.id}
-                          onClick={() => void handleSendReply(ticket, 'replied')}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] text-white text-xs font-semibold transition-all disabled:opacity-60"
-                        >
-                          {savingId === ticket.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Send className="w-3.5 h-3.5" />
-                          )}
-                          <span>إرسال الرد للمستخدم</span>
-                        </button>
-                      </div>
+            return (
+              <div
+                key={ticket.id}
+                className="p-5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 space-y-3.5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                      {ticket.subject}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        {ticket.userName}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{ticket.userEmail}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{CATEGORY_LABELS[ticket.category] || ticket.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{dateStr}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className={`font-semibold ${st.cls}`}>{st.label}</span>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </>
+
+                  <button
+                    type="button"
+                    onClick={() => void deleteSupportTicketAdmin(ticket.id)}
+                    className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                    title="حذف الرسالة"
+                    aria-label="حذف الرسالة"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-950 border border-indigo-100/80 dark:border-slate-800 text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
+                  {ticket.message}
+                </div>
+
+                <div className="space-y-2">
+                  <textarea
+                    rows={2}
+                    value={draftVal}
+                    onChange={(e) =>
+                      setReplyDrafts((prev) => ({ ...prev, [ticket.id]: e.target.value }))
+                    }
+                    placeholder="اكتب رد الإدارة..."
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 resize-none"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={savingId === ticket.id}
+                      onClick={() => void handleSendReply(ticket, 'closed')}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs"
+                    >
+                      إغلاق
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingId === ticket.id}
+                      onClick={() => void handleSendReply(ticket, 'replied')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#5028E0] text-white text-xs font-semibold"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>إرسال الرد</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );

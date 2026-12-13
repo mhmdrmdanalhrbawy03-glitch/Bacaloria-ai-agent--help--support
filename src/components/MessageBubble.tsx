@@ -94,6 +94,9 @@ export function MessageBubble({ message, onQuickFollowUp, onRetry }: MessageBubb
     ttsSessionRef.current += 1;
     ttsAbortRef.current?.abort();
     ttsAbortRef.current = null;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -116,6 +119,86 @@ export function MessageBubble({ message, onQuickFollowUp, onRetry }: MessageBubb
     return data.audioDataUrl as string;
   };
 
+  const speakWithBrowserInstant = (chunks: string[], sessionId: number): Promise<boolean> => {
+    return new Promise((resolve) => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        resolve(false);
+        return;
+      }
+      const synth = window.speechSynthesis;
+      const voices = synth.getVoices();
+      const hasArabic = /[\u0600-\u06FF]/.test(chunks[0] || '');
+      const preferredVoice =
+        voices.find((v) =>
+          hasArabic ? v.lang.toLowerCase().startsWith('ar') : v.lang.toLowerCase().startsWith('en')
+        ) || null;
+
+      // If no voices are registered at all and browser is not ready, allow server fallback
+      if (voices.length === 0 && !preferredVoice) {
+        // Still try once if Chromium populates voices lazily on first speak, except headless Linux where onstart won't fire
+      }
+
+      synth.cancel();
+      let idx = 0;
+      let startedOnce = false;
+
+      const speakNext = () => {
+        if (ttsSessionRef.current !== sessionId) {
+          resolve(true);
+          return;
+        }
+        if (idx >= chunks.length) {
+          setTtsState('idle');
+          resolve(true);
+          return;
+        }
+
+        const utt = new SpeechSynthesisUtterance(chunks[idx]);
+        utt.lang = hasArabic ? 'ar-EG' : 'en-US';
+        utt.rate = 1.04;
+        if (preferredVoice) utt.voice = preferredVoice;
+
+        let safetyTimer: number | null = null;
+        if (!startedOnce) {
+          safetyTimer = window.setTimeout(() => {
+            if (!startedOnce && ttsSessionRef.current === sessionId) {
+              synth.cancel();
+              resolve(false);
+            }
+          }, 700);
+        }
+
+        utt.onstart = () => {
+          startedOnce = true;
+          if (safetyTimer) window.clearTimeout(safetyTimer);
+          if (ttsSessionRef.current === sessionId) {
+            setTtsState('playing');
+          }
+        };
+
+        utt.onend = () => {
+          if (safetyTimer) window.clearTimeout(safetyTimer);
+          idx += 1;
+          speakNext();
+        };
+
+        utt.onerror = () => {
+          if (safetyTimer) window.clearTimeout(safetyTimer);
+          if (!startedOnce) {
+            resolve(false);
+          } else {
+            idx += 1;
+            speakNext();
+          }
+        };
+
+        synth.speak(utt);
+      };
+
+      speakNext();
+    });
+  };
+
   const handleSpeak = async () => {
     if (ttsState === 'playing' || ttsState === 'loading') {
       stopTtsPlayback();
@@ -126,10 +209,18 @@ export function MessageBubble({ message, onQuickFollowUp, onRetry }: MessageBubb
     if (chunks.length === 0) return;
 
     const sessionId = ++ttsSessionRef.current;
+    setTtsError(null);
+    setTtsState('playing');
+
+    // 1. Try instant (<100ms) native Web Speech API first
+    const instantPlayed = await speakWithBrowserInstant(chunks, sessionId);
+    if (instantPlayed || ttsSessionRef.current !== sessionId) {
+      return;
+    }
+
+    // 2. Fallback to fast server neural TTS if browser SpeechSynthesis unavailable
     const controller = new AbortController();
     ttsAbortRef.current = controller;
-
-    setTtsError(null);
     setTtsState('loading');
 
     try {
@@ -140,7 +231,6 @@ export function MessageBubble({ message, onQuickFollowUp, onRetry }: MessageBubb
         const audioDataUrl = await nextPromise;
         if (ttsSessionRef.current !== sessionId) break;
 
-        // Pre-fetch next chunk immediately while current chunk plays
         nextPromise =
           i + 1 < chunks.length
             ? fetchTtsAudio(chunks[i + 1], controller.signal).catch(() => '')

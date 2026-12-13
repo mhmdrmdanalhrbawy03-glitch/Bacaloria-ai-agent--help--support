@@ -206,6 +206,121 @@
         }
       },
       "required": ["ownerId", "userName", "userEmail", "category", "subject", "message", "status", "adminReply", "repliedByEmail", "createdAt", "updatedAt"]
+    },
+    "SupportThread": {
+      "title": "SupportThread",
+      "description": "Direct real-time support chat thread between a user and verified admin",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "userPhotoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "replied", "closed"],
+          "maxLength": 24
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "lastSenderRole": {
+          "type": "string",
+          "enum": ["user", "admin"],
+          "maxLength": 16
+        },
+        "messageCount": {
+          "type": "integer"
+        },
+        "unreadByAdmin": {
+          "type": "boolean"
+        },
+        "unreadByUser": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "userName", "userEmail", "status", "lastMessagePreview", "lastSenderRole", "messageCount", "unreadByAdmin", "unreadByUser", "createdAt", "updatedAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Individual real-time support chat message supporting text, compressed images, files, and voice notes",
+      "type": "object",
+      "properties": {
+        "threadOwnerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["user", "admin"],
+          "maxLength": 16
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "attachmentKind": {
+          "type": "string",
+          "enum": ["none", "image", "audio", "file"],
+          "maxLength": 16
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "attachmentMimeType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "attachmentDataUrl": {
+          "type": "string",
+          "maxLength": 520000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["threadOwnerId", "senderId", "senderRole", "senderName", "text", "attachmentKind", "createdAt"]
     }
   },
   "firestore": {
@@ -224,6 +339,14 @@
     "/supportTickets/{ticketId}": {
       "schema": { "$ref": "#/entities/SupportTicket" },
       "description": "User support tickets readable by ticket owner and verified admin; admin replies restricted to verified admin"
+    },
+    "/supportThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/SupportThread" },
+      "description": "Live 1-to-1 support chat threads owned by user uid and accessible to verified admin"
+    },
+    "/supportThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Real-time support chat messages including text, images, files, and voice notes"
     }
   }
 }

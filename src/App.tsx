@@ -46,9 +46,11 @@ import {
   saveMessageDoc,
   signInWithGooglePopup,
   signOutUser,
+  subscribeAllSupportThreadsAdmin,
   subscribeAllSupportTicketsAdmin,
   subscribeAllUsersAdmin,
   subscribeUserConversations,
+  subscribeUserSupportThread,
   subscribeUserSupportTickets,
   syncUserProfile,
   updateConversationDoc,
@@ -62,6 +64,7 @@ import {
   type ConversationSummary,
   type GroundingSource,
   type LocalAttachment,
+  type SupportThreadItem,
   type SupportTicketItem,
   type UserProfileSummary,
   type WorkspaceMode,
@@ -228,7 +231,9 @@ export default function App() {
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [userTickets, setUserTickets] = useState<SupportTicketItem[]>([]);
+  const [userSupportThread, setUserSupportThread] = useState<SupportThreadItem | null>(null);
   const [adminTickets, setAdminTickets] = useState<SupportTicketItem[]>([]);
+  const [adminSupportThreads, setAdminSupportThreads] = useState<SupportThreadItem[]>([]);
   const [adminUsers, setAdminUsers] = useState<UserProfileSummary[]>([]);
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
@@ -298,7 +303,9 @@ export default function App() {
       } else {
         setConversations([]);
         setUserTickets([]);
+        setUserSupportThread(null);
         setAdminTickets([]);
+        setAdminSupportThreads([]);
         setAdminUsers([]);
       }
     });
@@ -320,12 +327,20 @@ export default function App() {
 
   useEffect(() => {
     if (!authReady || !user) return;
-    const unsub = subscribeUserSupportTickets(
+    const unsubTickets = subscribeUserSupportTickets(
       user.uid,
       (list) => setUserTickets(list),
       (err) => console.error(err)
     );
-    return unsub;
+    const unsubThread = subscribeUserSupportThread(
+      user.uid,
+      (thread) => setUserSupportThread(thread),
+      (err) => console.error(err)
+    );
+    return () => {
+      unsubTickets();
+      unsubThread();
+    };
   }, [authReady, user]);
 
   useEffect(() => {
@@ -334,12 +349,17 @@ export default function App() {
       (list) => setAdminTickets(list),
       (err) => console.error(err)
     );
+    const unsubThreads = subscribeAllSupportThreadsAdmin(
+      (list) => setAdminSupportThreads(list),
+      (err) => console.error(err)
+    );
     const unsubUsers = subscribeAllUsersAdmin(
       (list) => setAdminUsers(list),
       (err) => console.error(err)
     );
     return () => {
       unsubTickets();
+      unsubThreads();
       unsubUsers();
     };
   }, [authReady, user]);
@@ -898,19 +918,22 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('support')}
-            className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+            className={`py-1 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
               activeTab === 'support'
                 ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
                 : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
             }`}
           >
-            الدعم
+            <span>الدعم</span>
+            {userSupportThread?.unreadByUser && (
+              <span className="w-2 h-2 rounded-full bg-rose-500" title="لديك رد جديد من الدعم" />
+            )}
           </button>
           {isAdmin && (
             <button
               type="button"
               onClick={() => setActiveTab('admin')}
-              className={`py-1 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              className={`py-1 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                 activeTab === 'admin'
                   ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
                   : 'border-transparent text-[#5028E0] dark:text-indigo-300 hover:opacity-80'
@@ -918,6 +941,9 @@ export default function App() {
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>لوحة الإدارة</span>
+              {adminSupportThreads.some((t) => t.unreadByAdmin) && (
+                <span className="w-2 h-2 rounded-full bg-rose-500" title="رسائل دعم جديدة" />
+              )}
             </button>
           )}
         </nav>
@@ -1006,11 +1032,17 @@ export default function App() {
                 user={user}
                 isSigningIn={isSigningIn}
                 onSignIn={handleSignIn}
+                supportThread={userSupportThread}
                 tickets={userTickets}
                 onOpenAdmin={isAdmin ? () => setActiveTab('admin') : undefined}
               />
             ) : activeTab === 'admin' ? (
-              <AdminDashboardPage user={user} tickets={adminTickets} users={adminUsers} />
+              <AdminDashboardPage
+                user={user}
+                supportThreads={adminSupportThreads}
+                tickets={adminTickets}
+                users={adminUsers}
+              />
             ) : activeTab === 'files' ? (
               <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-6 space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">

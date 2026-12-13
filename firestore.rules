@@ -133,6 +133,57 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSupportThread(data, threadId) {
+      return data.keys().hasAll(['ownerId', 'userName', 'userEmail', 'status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'userName', 'userEmail', 'userPhotoURL', 'status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == threadId
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.userName is string
+        && data.userName.size() >= 1
+        && data.userName.size() <= 120
+        && data.userEmail is string
+        && data.userEmail.size() >= 3
+        && data.userEmail.size() <= 200
+        && (!('userPhotoURL' in data) || (data.userPhotoURL is string && data.userPhotoURL.size() <= 500))
+        && data.status in ['open', 'replied', 'closed']
+        && data.lastMessagePreview is string
+        && data.lastMessagePreview.size() <= 240
+        && data.lastSenderRole in ['user', 'admin']
+        && data.messageCount is int
+        && data.messageCount >= 0
+        && data.messageCount <= 10000
+        && data.unreadByAdmin is bool
+        && data.unreadByUser is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(data, threadId) {
+      return data.keys().hasAll(['threadOwnerId', 'senderId', 'senderRole', 'senderName', 'text', 'attachmentKind', 'createdAt'])
+        && data.keys().hasOnly(['threadOwnerId', 'senderId', 'senderRole', 'senderName', 'text', 'attachmentKind', 'attachmentName', 'attachmentMimeType', 'attachmentDataUrl', 'createdAt'])
+        && data.threadOwnerId is string
+        && data.threadOwnerId == threadId
+        && data.threadOwnerId.size() >= 1
+        && data.threadOwnerId.size() <= 128
+        && data.senderId is string
+        && data.senderId == request.auth.uid
+        && data.senderId.size() >= 1
+        && data.senderId.size() <= 128
+        && data.senderRole in ['user', 'admin']
+        && data.senderName is string
+        && data.senderName.size() >= 1
+        && data.senderName.size() <= 120
+        && data.text is string
+        && data.text.size() <= 4000
+        && data.attachmentKind in ['none', 'image', 'audio', 'file']
+        && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 160))
+        && (!('attachmentMimeType' in data) || (data.attachmentMimeType is string && data.attachmentMimeType.size() <= 100))
+        && (!('attachmentDataUrl' in data) || (data.attachmentDataUrl is string && data.attachmentDataUrl.size() <= 520000))
+        && data.createdAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
@@ -231,6 +282,70 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    match /supportThreads/{threadId} {
+      allow get: if isVerifiedUser()
+        && isValidId(threadId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(threadId)
+        && threadId == request.auth.uid
+        && isValidSupportThread(incoming(), threadId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().userEmail == request.auth.token.email
+        && incoming().status == 'open'
+        && incoming().lastSenderRole == 'user'
+        && incoming().unreadByUser == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(threadId)
+        && isValidSupportThread(incoming(), threadId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().userEmail == existing().userEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'updatedAt']))
+          || (existing().ownerId == request.auth.uid
+              && incoming().lastSenderRole == 'user'
+              && incoming().unreadByUser == false
+              && incoming().status in ['open', 'closed']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'userPhotoURL', 'status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'updatedAt']))
+          || (existing().ownerId == request.auth.uid
+              && incoming().unreadByUser == false
+              && incoming().diff(existing()).affectedKeys().hasOnly(['unreadByUser', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(threadId);
+
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser()
+          && isValidId(threadId)
+          && isValidId(messageId)
+          && (existing().threadOwnerId == request.auth.uid || isAdmin())
+          && (get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid || isAdmin());
+        allow list: if isVerifiedUser()
+          && isValidId(threadId)
+          && (existing().threadOwnerId == request.auth.uid || isAdmin())
+          && (get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(threadId)
+          && isValidId(messageId)
+          && isValidSupportMessage(incoming(), threadId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/supportThreads/$(threadId))
+          && (
+            (incoming().senderRole == 'user'
+              && request.auth.uid == threadId
+              && get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid)
+            || (incoming().senderRole == 'admin' && isAdmin())
+          );
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(threadId) && isValidId(messageId);
+      }
     }
   }
 }

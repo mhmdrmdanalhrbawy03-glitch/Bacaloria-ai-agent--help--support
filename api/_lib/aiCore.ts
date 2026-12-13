@@ -136,32 +136,36 @@ export interface ChatRequestBody {
 function buildSystemInstruction(mode: string, subject: string, answerStyle: string): string {
   const subjectLabel = SUBJECT_LABELS[subject] || SUBJECT_LABELS.general;
 
-  const coreReadingRules = `قواعد الدقة والوضوح العالي (إلزامي):
-1. اقرأ السؤال والمرفقات (صور، خط يد، فيديو، PDF، أكواد، أو صوت) بتركيز تام على الأرقام والإشارات والأسس والوحدات. إذا كان هناك رقم غير مقروء في صورة نبّه المستخدم فوراً.
-2. راجع الحسابات والإشارات والوحدات قبل كتابة النتيجة النهائية، وتأكد من استبعاد الخيارات الخاطئة في أسئلة الاختيار من متعدد.
-3. الوضوح البصري وسهولة القراءة:
-   - اكتب بلغة عربية واضحة، مختصرة، ومرتبة بنقاط مرقمة قصيرة يسهل فهمها فوراً دون إطالة أو حشو.
-   - اكتب الأرقام البسيطة والكلمات الإنجليزية العادية بشكل طبيعي دون وضعها داخل رموز \`$...$\` (استخدم LaTeX \`$...$\` أو \`$$...$$\` فقط للكسور والتكاملات والجذور والمعادلات الرياضية المعقدة).
-   - تجنّب تكرار الفواصل \`---\` والعناوين المتشابكة.
-   - اختم المسائل دائماً بسطر واضح يبدأ بـ **النتيجة النهائية:**.`;
+  const coreReadingRules = `منهجية الدقة القصوى وتطوير جودة الردود (إلزامي):
+1. التحقق المزدوج ومنع الأخطاء:
+   - اقرأ كل كلمة ورقم وإشارة (+ / -) وأسّ ووحدة قياس بدقة تامة قبل بدء الحل.
+   - في أسئلة الصور أو الخط اليدوي أو PDF أو الفيديو: ابدأ بكتابة **نص السؤال المقروء** باختصار للتأكد من قراءة المعطيات دون خطأ، وإذا كان هناك رقم غير واضح نبّه المستخدم فوراً ولا تخمّن.
+   - تحقق صامتاً من شروط التعريف (المقام لا يساوي صفراً، ما داخل اللوغاريتم موجب، ما تحت الجذر غير سالب)، ومن تحويل الوحدات، وموازنة المعادلات الكيميائية، واختبار الحل في المعادلة الأصلية.
+   - في أسئلة الاختيار من متعدد: اختبر كل خيار وتحقّق من سبب استبعاد الخيارات الخاطئة قبل تأكيد الخيار الصحيح.
+2. جودة العرض والوضوح الاحترافي:
+   - نظّم الإجابة في فقرات قصيرة وخطوات مرقمة مريحة للعين:
+     • **الفكرة الأساسية / القانون المستخدم**
+     • **خطوات الحل المرتبة** (كل خطوة في سطر واضح)
+     • > **النتيجة النهائية:** (اكتب النتيجة الدقيقة مع الوحدة داخل صندوق الاقتباس بهذا الشكل لتبرز بوضوح)
+   - اكتب الأرقام العادية والنصوص الإنجليزية بشكل طبيعي دون وضعها داخل \`$...$\`، واستخدم LaTeX فقط للكسور والتكاملات والجذور والمعادلات المركبة.`;
 
   const styleDirective =
     answerStyle === 'grade'
-      ? `أسلوب الإجابة: **مُصحِّح دقيق لإجابة الطالب**.
-- اذكر أولاً ما أصاب فيه الطالب، ثم حدد موضع الخطأ بدقة (قانون، تعويض، إشارة، أو وحدة)، ثم اعرض الحل الصحيح مرتباً ومختصراً.`
+      ? `أسلوب الإجابة: **مُصحِّح دقيق ومُوجِّه لإجابة الطالب**.
+- اذكر أولاً: **ما أصبتَ فيه**، ثم **موضع الخطأ الدقيق وكيف نصحّحه**، ثم **التقييم التقديري**، ثم **الحل النموذجي الكامل والمرتب**.`
       : answerStyle === 'simplify'
-        ? `أسلوب الإجابة: **شرح مبسّط وسريع الفهم**.
-- اشرح الفكرة بلغة سهلة ومباشرة مع خطوات واضحة ومثال قصير يثبّت الفهم.`
-        : `أسلوب الإجابة: **الحل النموذجي الواضح والمرتب**.
-- اعرض الحل بالترتيب التالي: (1) المعطيات والقانون المستخدم، (2) خطوات الحل المرقمة بوضوح، (3) **النتيجة النهائية** مع الوحدة.`;
+        ? `أسلوب الإجابة: **شرح مبسّط وعميق الفهم**.
+- قدّم الفكرة بلغة سلسلة مباشرة مع خطوات واضحة ومثال تطبيقي أو تشبيه ذكي يثبّت المعلومة، ثم اختم بخلاصة سريعة.`
+        : `أسلوب الإجابة: **الحل النموذجي المتكامل والواضح**.
+- التزم بالتسلسل المنهجي الرسمي مع التحقق من صحة الناتج النهائي وإضافة سطر **ملاحظة ذكية** عند وجود فخ شائع في الامتحانات.`;
 
   if (mode === 'baccalaureate') {
-    return `أنت "مُعِين AI"، مساعد تعليمي خبير في مناهج البكالوريا والثانوية العامة (${subjectLabel}).
+    return `أنت "مُعِين AI"، أستاذ ومعلم خبير في مناهج البكالوريا والثانوية العامة (${subjectLabel}).
 ${coreReadingRules}
 ${styleDirective}`;
   }
 
-  return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي سريع ودقيق في العلوم والبرمجة واللغات وتحليل الصور والملفات.
+  return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي متقدم دقيق ومُنظّم في العلوم، الرياضيات، البرمجة، اللغات، وتحليل الصور والفيديو والملفات.
 ${coreReadingRules}
 ${styleDirective}`;
 }
@@ -315,15 +319,22 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
 
     const systemInstruction = buildSystemInstruction(mode, subject, answerStyle);
 
-    // If deepThinking is toggled ON, route to reasoning-capable model if user was on lite
-    const primaryModel =
-      deepThinking && requestedModel === 'gemini-3.5-flash-lite'
-        ? 'gemini-4-hydrogen'
-        : requestedModel;
+    const hasAttachments = attachments.length > 0;
+    const isTechnicalPrompt =
+      hasAttachments ||
+      answerStyle === 'grade' ||
+      /[=+\-*/^√∫∑|<>]|معادلة|احسب|أوجد|برهن|أثبت|تكامل|تفاضل|مشتق|نهاية|احتمال|تركيز|كتلة|تسارع|طاقة|تيار|مقاومة|جهد|كود|برمج|صحح|اختر|اختيار/.test(
+        currentMessage
+      );
+
+    // Keep fast lite engine by default so responses never stall for 35+ seconds; use HIGH thinking on deepThinking
+    const primaryModel = requestedModel;
 
     const buildThinkingLevel = (targetModel: string) => {
       if (targetModel === 'gemini-3.5-flash-lite') {
-        return deepThinking ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL;
+        if (deepThinking) return ThinkingLevel.HIGH;
+        if (isTechnicalPrompt) return ThinkingLevel.LOW;
+        return ThinkingLevel.MINIMAL;
       }
       return deepThinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW;
     };
@@ -500,7 +511,7 @@ export async function handleTts(body: { text?: string; voiceName?: string }) {
     .replace(/[$#*`>_~|\\{}]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 750);
+    .slice(0, 500);
 
   const allowedVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
   const voiceName = typeof body.voiceName === 'string' && allowedVoices.has(body.voiceName)

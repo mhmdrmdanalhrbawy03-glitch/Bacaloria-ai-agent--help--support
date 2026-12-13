@@ -92,3 +92,43 @@ export interface SupportTicketItem {
   createdAtMs: number;
   updatedAtMs: number;
 }
+
+export type SupportAttachmentKind = 'none' | 'image' | 'audio' | 'file';
+
+export interface SupportChatAttachment {
+  kind: Exclude<SupportAttachmentKind, 'none'>;
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+  sizeBytes?: number;
+}
+
+export interface SupportThreadItem {
+  id: string;
+  ownerId: string;
+  userName: string;
+  userEmail: string;
+  userPhotoURL?: string;
+  status: SupportTicketStatus;
+  lastMessagePreview: string;
+  lastSenderRole: 'user' | 'admin';
+  messageCount: number;
+  unreadByAdmin: boolean;
+  unreadByUser: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface SupportChatMessageItem {
+  id: string;
+  threadOwnerId: string;
+  senderId: string;
+  senderRole: 'user' | 'admin';
+  senderName: string;
+  text: string;
+  attachmentKind: SupportAttachmentKind;
+  attachmentName?: string;
+  attachmentMimeType?: string;
+  attachmentDataUrl?: string;
+  createdAtMs: number;
+}

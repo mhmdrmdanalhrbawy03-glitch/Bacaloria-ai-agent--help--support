@@ -14,6 +14,7 @@ import {
   getDocFromServer,
   getDocs,
   getFirestore,
+  increment,
   limit,
   onSnapshot,
   query,
@@ -30,6 +31,9 @@ import type {
   ChatModelId,
   ConversationSummary,
   GroundingSource,
+  SupportChatAttachment,
+  SupportChatMessageItem,
+  SupportThreadItem,
   SupportTicketCategory,
   SupportTicketItem,
   SupportTicketStatus,
@@ -540,6 +544,260 @@ export function subscribeAllUsersAdmin(
       });
       list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
       onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+function mapSupportThreadDoc(id: string, data: Record<string, unknown>): SupportThreadItem {
+  return {
+    id,
+    ownerId: String(data.ownerId || id),
+    userName: String(data.userName || 'مستخدم'),
+    userEmail: String(data.userEmail || ''),
+    userPhotoURL: typeof data.userPhotoURL === 'string' ? data.userPhotoURL : undefined,
+    status: (data.status as SupportTicketStatus) || 'open',
+    lastMessagePreview: String(data.lastMessagePreview || ''),
+    lastSenderRole: data.lastSenderRole === 'admin' ? 'admin' : 'user',
+    messageCount: Number(data.messageCount || 0),
+    unreadByAdmin: Boolean(data.unreadByAdmin),
+    unreadByUser: Boolean(data.unreadByUser),
+    createdAtMs: parseTimestampMs(data.createdAt),
+    updatedAtMs: parseTimestampMs(data.updatedAt),
+  };
+}
+
+export async function ensureSupportThreadForUser(user: User): Promise<void> {
+  const safeId = toSafeId(user.uid);
+  const path = `supportThreads/${safeId}`;
+  const ref = doc(db, 'supportThreads', safeId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      const payload: Record<string, unknown> = {
+        ownerId: user.uid,
+        userName: (user.displayName || user.email?.split('@')[0] || 'مستخدم').slice(0, 120),
+        userEmail: (user.email || '').slice(0, 200),
+        status: 'open',
+        lastMessagePreview: '',
+        lastSenderRole: 'user',
+        messageCount: 0,
+        unreadByAdmin: false,
+        unreadByUser: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (user.photoURL) {
+        payload.userPhotoURL = user.photoURL.slice(0, 500);
+      }
+      await setDoc(ref, payload);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function sendSupportChatMessage(params: {
+  threadId: string;
+  user: User;
+  senderRole: 'user' | 'admin';
+  text: string;
+  attachment?: SupportChatAttachment | null;
+}): Promise<void> {
+  const safeThreadId = toSafeId(params.threadId);
+  const msgId = toSafeId(`smsg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const msgPath = `supportThreads/${safeThreadId}/messages/${msgId}`;
+  const cleanText = params.text.trim().slice(0, 4000);
+  const att = params.attachment || null;
+
+  if (!cleanText && !att) return;
+
+  try {
+    if (params.senderRole === 'user') {
+      await ensureSupportThreadForUser(params.user);
+    }
+
+    const senderName =
+      params.senderRole === 'admin'
+        ? 'الدعم الفني · الإدارة'
+        : (params.user.displayName || params.user.email?.split('@')[0] || 'مستخدم').slice(0, 120);
+
+    const msgPayload: Record<string, unknown> = {
+      threadOwnerId: safeThreadId,
+      senderId: params.user.uid,
+      senderRole: params.senderRole,
+      senderName,
+      text: cleanText,
+      attachmentKind: att ? att.kind : 'none',
+      createdAt: serverTimestamp(),
+    };
+
+    if (att) {
+      msgPayload.attachmentName = att.name.slice(0, 160);
+      msgPayload.attachmentMimeType = att.mimeType.slice(0, 100);
+      msgPayload.attachmentDataUrl = att.dataUrl.slice(0, 520000);
+    }
+
+    await setDoc(doc(db, 'supportThreads', safeThreadId, 'messages', msgId), msgPayload);
+
+    const preview =
+      cleanText ||
+      (att?.kind === 'image'
+        ? '📷 صورة مرفقة'
+        : att?.kind === 'audio'
+          ? '🎤 رسالة صوتية'
+          : `📎 ملف: ${att?.name || 'مرفق'}`);
+
+    const threadPatch: Record<string, unknown> = {
+      lastMessagePreview: preview.slice(0, 240),
+      lastSenderRole: params.senderRole,
+      messageCount: increment(1),
+      status: params.senderRole === 'admin' ? 'replied' : 'open',
+      unreadByAdmin: params.senderRole === 'user',
+      unreadByUser: params.senderRole === 'admin',
+      updatedAt: serverTimestamp(),
+    };
+
+    if (params.senderRole === 'user') {
+      threadPatch.userName = (params.user.displayName || params.user.email?.split('@')[0] || 'مستخدم').slice(0, 120);
+      if (params.user.photoURL) {
+        threadPatch.userPhotoURL = params.user.photoURL.slice(0, 500);
+      }
+    }
+
+    await updateDoc(doc(db, 'supportThreads', safeThreadId), threadPatch);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, msgPath);
+  }
+}
+
+export async function markSupportThreadRead(threadId: string, role: 'user' | 'admin'): Promise<void> {
+  const safeId = toSafeId(threadId);
+  const path = `supportThreads/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'supportThreads', safeId), {
+      ...(role === 'admin' ? { unreadByAdmin: false } : { unreadByUser: false }),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateSupportThreadStatusAdmin(
+  threadId: string,
+  status: SupportTicketStatus
+): Promise<void> {
+  const safeId = toSafeId(threadId);
+  const path = `supportThreads/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'supportThreads', safeId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeUserSupportThread(
+  uid: string,
+  onData: (thread: SupportThreadItem | null) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const safeId = toSafeId(uid);
+  const path = `supportThreads/${safeId}`;
+  return onSnapshot(
+    doc(db, 'supportThreads', safeId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+      } else {
+        onData(mapSupportThreadDoc(snap.id, snap.data()));
+      }
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeAllSupportThreadsAdmin(
+  onData: (threads: SupportThreadItem[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'supportThreads';
+  const q = query(collection(db, path), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => mapSupportThreadDoc(d.id, d.data()));
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeSupportThreadMessages(
+  threadId: string,
+  onData: (messages: SupportChatMessageItem[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const safeId = toSafeId(threadId);
+  const path = `supportThreads/${safeId}/messages`;
+  const q = query(
+    collection(db, path),
+    where('threadOwnerId', '==', safeId),
+    limit(200)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const msgs: SupportChatMessageItem[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          threadOwnerId: String(data.threadOwnerId || safeId),
+          senderId: String(data.senderId || ''),
+          senderRole: data.senderRole === 'admin' ? 'admin' : 'user',
+          senderName: String(data.senderName || 'مستخدم'),
+          text: String(data.text || ''),
+          attachmentKind:
+            data.attachmentKind === 'image' ||
+            data.attachmentKind === 'audio' ||
+            data.attachmentKind === 'file'
+              ? data.attachmentKind
+              : 'none',
+          attachmentName:
+            typeof data.attachmentName === 'string' ? data.attachmentName : undefined,
+          attachmentMimeType:
+            typeof data.attachmentMimeType === 'string' ? data.attachmentMimeType : undefined,
+          attachmentDataUrl:
+            typeof data.attachmentDataUrl === 'string' ? data.attachmentDataUrl : undefined,
+          createdAtMs: parseTimestampMs(data.createdAt),
+        };
+      });
+      msgs.sort((a, b) => a.createdAtMs - b.createdAtMs);
+      onData(msgs);
     },
     (error) => {
       try {
