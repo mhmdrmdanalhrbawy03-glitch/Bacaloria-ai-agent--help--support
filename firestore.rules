@@ -45,7 +45,7 @@ service cloud.firestore {
         && data.email.size() >= 3
         && data.email.size() <= 200
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
-        && data.preferredModel in ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon']
+        && data.preferredModel in ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon']
         && (!('preferredSubject' in data) || (data.preferredSubject is string && data.preferredSubject.size() <= 60))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -134,8 +134,8 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
-      allow list: if false;
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && request.auth.uid == userId

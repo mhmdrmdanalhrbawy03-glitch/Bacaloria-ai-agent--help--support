@@ -13,9 +13,24 @@ export type BaccalaureateSubject =
   | 'languages'
   | 'cs';
 
-export type ChatModelId = 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-4-carbon';
+export type ChatModelId =
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-4-hydrogen'
+  | 'gemini-4-neon'
+  | 'gemini-4-carbon';
 
 export const ADMIN_EMAIL = 'njji876554rf@gmail.com';
+
+export interface UserProfileSummary {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+  preferredModel: string;
+  preferredSubject?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
 
 export interface LocalAttachment {
   id: string;

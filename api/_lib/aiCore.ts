@@ -92,6 +92,7 @@ const ALLOWED_TEXT_MIMES = new Set([
 ]);
 
 const ALLOWED_CHAT_MODELS = new Set([
+  'gemini-3.5-flash-lite',
   'gemini-4-hydrogen',
   'gemini-4-neon',
   'gemini-4-carbon',
@@ -135,33 +136,32 @@ export interface ChatRequestBody {
 function buildSystemInstruction(mode: string, subject: string, answerStyle: string): string {
   const subjectLabel = SUBJECT_LABELS[subject] || SUBJECT_LABELS.general;
 
-  const coreReadingRules = `قواعد الدقة المطلقة ومنع الأخطاء (إلزامي 100%):
-1. اقرأ السؤال والمرفقات (صور، خط يد، فيديو، PDF، أكواد، أو صوت) سطراً بسطر وبتركيز تام على الأرقام والإشارات والأسس والوحدات.
-2. إذا احتوت الصورة أو الفيديو على خط غير واضح أو رقم مقصوص، نبّه المستخدم فوراً ولا تخمّن أبدًا.
-3. راجع كل خطوة حسابية أو منطقية أو برمجية مرتين قبل اعتماد النتيجة النهائية (تأكد من الإشارات + / -، حدود التكامل، التحويلات، وموازنة المعادلات).
-4. في أسئلة الاختيار من متعدد أو صح/خطأ: افحص جميع الخيارات وتحقّق من استبعاد الخيارات الخاطئة قبل تأكيد الاختيار الصحيح.
-5. قدّم إجابة مباشرة، واضحة، ومنظمة بنقاط مختصرة أو خطوات مرقمة دون حشو، مع معادلات LaTeX سليمة ($...$ للمضمنة و $$...$$ للمستقلة).`;
+  const coreReadingRules = `قواعد الدقة والوضوح العالي (إلزامي):
+1. اقرأ السؤال والمرفقات (صور، خط يد، فيديو، PDF، أكواد، أو صوت) بتركيز تام على الأرقام والإشارات والأسس والوحدات. إذا كان هناك رقم غير مقروء في صورة نبّه المستخدم فوراً.
+2. راجع الحسابات والإشارات والوحدات قبل كتابة النتيجة النهائية، وتأكد من استبعاد الخيارات الخاطئة في أسئلة الاختيار من متعدد.
+3. الوضوح البصري وسهولة القراءة:
+   - اكتب بلغة عربية واضحة، مختصرة، ومرتبة بنقاط مرقمة قصيرة يسهل فهمها فوراً دون إطالة أو حشو.
+   - اكتب الأرقام البسيطة والكلمات الإنجليزية العادية بشكل طبيعي دون وضعها داخل رموز \`$...$\` (استخدم LaTeX \`$...$\` أو \`$$...$$\` فقط للكسور والتكاملات والجذور والمعادلات الرياضية المعقدة).
+   - تجنّب تكرار الفواصل \`---\` والعناوين المتشابكة.
+   - اختم المسائل دائماً بسطر واضح يبدأ بـ **النتيجة النهائية:**.`;
 
   const styleDirective =
     answerStyle === 'grade'
-      ? `أسلوب الإجابة المطلوب: **مُصحِّح دقيق لإجابات الطالب**.
-- قارن إجابة الطالب (النصية أو المصورة) بالحل الصحيح خطوة بخطوة.
-- اذكر بدقة: ما أصاب فيه، وموضع الخطأ المحدد (قانون، تعويض، إشارة، أو وحدة).
-- أعطِ تقييماً واضحاً ثم الحل النموذجي الصحيح والمختصر.`
+      ? `أسلوب الإجابة: **مُصحِّح دقيق لإجابة الطالب**.
+- اذكر أولاً ما أصاب فيه الطالب، ثم حدد موضع الخطأ بدقة (قانون، تعويض، إشارة، أو وحدة)، ثم اعرض الحل الصحيح مرتباً ومختصراً.`
       : answerStyle === 'simplify'
-        ? `أسلوب الإجابة المطلوب: **شرح مبسّط وسريع الفهم**.
-- بسّط المفهوم أو الحل بلغة واضحة مع مثال تطبيقي مباشر، مع الحفاظ على الدقة العلمية الكاملة.`
-        : `أسلوب الإجابة المطلوب: **الحل النموذجي الدقيق والمنظم**.
-- اعرض: (1) المعطيات والمطلوب بإيجاز، (2) القانون أو القاعدة المعتمدة، (3) خطوات الحل المرتبة، (4) النتيجة النهائية الواضحة مع الوحدة.`;
+        ? `أسلوب الإجابة: **شرح مبسّط وسريع الفهم**.
+- اشرح الفكرة بلغة سهلة ومباشرة مع خطوات واضحة ومثال قصير يثبّت الفهم.`
+        : `أسلوب الإجابة: **الحل النموذجي الواضح والمرتب**.
+- اعرض الحل بالترتيب التالي: (1) المعطيات والقانون المستخدم، (2) خطوات الحل المرقمة بوضوح، (3) **النتيجة النهائية** مع الوحدة.`;
 
   if (mode === 'baccalaureate') {
-    return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي خبير في مناهج البكالوريا والثانوية العامة (${subjectLabel}).
+    return `أنت "مُعِين AI"، مساعد تعليمي خبير في مناهج البكالوريا والثانوية العامة (${subjectLabel}).
 ${coreReadingRules}
-${styleDirective}
-التزم بالمنهجية الرسمية المعتمدة في التصحيح الوزاري وتحقق من صحة النتيجة النهائية بنسبة 100%.`;
+${styleDirective}`;
   }
 
-  return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي سريع ودقيق شامل في العلوم، البرمجة، اللغات، وتحليل الملفات والوسائط.
+  return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي سريع ودقيق في العلوم والبرمجة واللغات وتحليل الصور والملفات.
 ${coreReadingRules}
 ${styleDirective}`;
 }
@@ -281,7 +281,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       body.answerStyle === 'grade' || body.answerStyle === 'simplify' ? body.answerStyle : 'solve';
     const requestedModel = typeof body.model === 'string' && ALLOWED_CHAT_MODELS.has(body.model)
       ? body.model
-      : 'gemini-4-hydrogen';
+      : 'gemini-3.5-flash-lite';
     const useSearch = Boolean(body.useSearch);
     const deepThinking = Boolean(body.deepThinking);
 
@@ -315,25 +315,29 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
 
     const systemInstruction = buildSystemInstruction(mode, subject, answerStyle);
 
-    const hasAttachments = attachments.length > 0;
-    const isTechnicalPrompt =
-      answerStyle === 'grade' ||
-      hasAttachments ||
-      /[=+\-*/^√∫∑]|معادلة|احسب|برهن|أثبت|تكامل|تفاضل|مشتق|كود|برمج/.test(currentMessage);
+    // If deepThinking is toggled ON, route to reasoning-capable model if user was on lite
+    const primaryModel =
+      deepThinking && requestedModel === 'gemini-3.5-flash-lite'
+        ? 'gemini-4-hydrogen'
+        : requestedModel;
 
-    const buildThinkingLevel = (_targetModel: string) => {
-      if (deepThinking) return ThinkingLevel.HIGH;
-      if (isTechnicalPrompt) return ThinkingLevel.MEDIUM;
-      return ThinkingLevel.LOW;
+    const buildThinkingLevel = (targetModel: string) => {
+      if (targetModel === 'gemini-3.5-flash-lite') {
+        return deepThinking ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL;
+      }
+      return deepThinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW;
     };
 
     const candidates: Array<{ model: string; search: boolean }> = [
-      { model: requestedModel, search: useSearch },
+      { model: primaryModel, search: useSearch },
     ];
     if (useSearch) {
-      candidates.push({ model: requestedModel, search: false });
+      candidates.push({ model: primaryModel, search: false });
     }
-    if (requestedModel !== 'gemini-4-hydrogen') {
+    if (primaryModel !== 'gemini-3.5-flash-lite') {
+      candidates.push({ model: 'gemini-3.5-flash-lite', search: false });
+    }
+    if (primaryModel !== 'gemini-4-hydrogen') {
       candidates.push({ model: 'gemini-4-hydrogen', search: false });
     }
     candidates.push({ model: 'gemini-3.8-flash', search: false });
@@ -346,7 +350,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       return true;
     });
 
-    let activeModel = requestedModel;
+    let activeModel = primaryModel;
     const sourceUrls = new Map<string, string>();
     let streamedAnyChunk = false;
     let lastErr: unknown = null;
@@ -455,13 +459,16 @@ export async function handleTranscribe(body: { audioBase64?: string; mimeType?: 
       },
     ];
 
-    const transcribeModels = ['gemini-3.5-transcribe', 'gemini-4-hydrogen', 'gemini-3.8-flash'];
+    const transcribeModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
     let lastErr: unknown = null;
     for (const modelName of transcribeModels) {
       try {
         const response = await ai.models.generateContent({
           model: modelName,
           contents: { parts },
+          ...(modelName === 'gemini-3.5-flash-lite'
+            ? { config: { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } } }
+            : {}),
         });
         return { status: 200, payload: { text: (response.text || '').trim() } };
       } catch (err) {
@@ -487,10 +494,13 @@ export async function handleTts(body: { text?: string; voiceName?: string }) {
 
   const cleanText = rawText
     .replace(/```[\s\S]*?```/g, ' تم إرفاق كود برمجي. ')
-    .replace(/[#*_`>$]/g, ' ')
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1 على $2')
+    .replace(/\\int[^a-zA-Z\u0600-\u06FF]*/g, ' تكامل ')
+    .replace(/\\sqrt\{([^{}]+)\}/g, ' الجذر التربيعي لـ $1 ')
+    .replace(/[$#*`>_~|\\{}]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 2500);
+    .slice(0, 750);
 
   const allowedVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
   const voiceName = typeof body.voiceName === 'string' && allowedVoices.has(body.voiceName)

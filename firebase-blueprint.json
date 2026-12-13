@@ -27,7 +27,7 @@
         },
         "preferredModel": {
           "type": "string",
-          "enum": ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
+          "enum": ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
           "maxLength": 64
         },
         "preferredSubject": {
@@ -211,7 +211,7 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user profile and preferences isolated to the authenticated owner"
+      "description": "User profile and preferences readable by authenticated owner or verified admin; writable only by owner"
     },
     "/conversations/{conversationId}": {
       "schema": { "$ref": "#/entities/Conversation" },

@@ -40,7 +40,7 @@ function CodeBlock({
           onClick={handleCopy}
           className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors"
         >
-          {copied ? <Check className="w-3.5 h-3.5 text-teal-400" /> : <Copy className="w-3.5 h-3.5" />}
+          {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
           <span>{copied ? 'تم النسخ' : 'نسخ'}</span>
         </button>
       </div>
@@ -53,7 +53,7 @@ function CodeBlock({
 
 export function MarkdownRenderer({ content }: MarkdownRendererProps) {
   return (
-    <div className="markdown-prose text-slate-800 dark:text-slate-100">
+    <div className="markdown-prose text-slate-900 dark:text-slate-100">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
@@ -65,7 +65,7 @@ export function MarkdownRenderer({ content }: MarkdownRendererProps) {
             }
             return (
               <code
-                className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-teal-800 dark:text-teal-300 text-[0.88em] font-mono"
+                className="px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/80 text-[#4722D6] dark:text-indigo-300 text-[0.88em] font-mono border border-indigo-100/80 dark:border-indigo-800/50"
                 dir="ltr"
                 {...props}
               >
@@ -86,7 +86,7 @@ export function MarkdownRenderer({ content }: MarkdownRendererProps) {
                 href={safeHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-teal-700 dark:text-teal-400 underline underline-offset-4 hover:text-teal-800 dark:hover:text-teal-300"
+                className="text-[#5028E0] dark:text-indigo-400 underline underline-offset-4 hover:text-[#3D1CC4] dark:hover:text-indigo-300"
               >
                 {children}
               </a>

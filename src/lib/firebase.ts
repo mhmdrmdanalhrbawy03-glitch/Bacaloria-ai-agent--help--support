@@ -33,6 +33,7 @@ import type {
   SupportTicketCategory,
   SupportTicketItem,
   SupportTicketStatus,
+  UserProfileSummary,
   WorkspaceMode,
 } from '../types/chat';
 
@@ -129,7 +130,7 @@ function parseTimestampMs(val: unknown): number {
   return Date.now();
 }
 
-export async function syncUserProfile(user: User, preferredModel: ChatModelId = 'gemini-4-hydrogen') {
+export async function syncUserProfile(user: User, preferredModel: ChatModelId = 'gemini-3.5-flash-lite') {
   const userPath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
 
@@ -511,4 +512,41 @@ export async function deleteSupportTicketAdmin(ticketId: string): Promise<void> 
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
+}
+
+export function subscribeAllUsersAdmin(
+  onData: (users: UserProfileSummary[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'users';
+  const q = query(collection(db, path), limit(150));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: UserProfileSummary[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          uid: String(data.uid || d.id),
+          displayName: String(data.displayName || 'مستخدم'),
+          email: String(data.email || ''),
+          photoURL: typeof data.photoURL === 'string' ? data.photoURL : undefined,
+          preferredModel: String(data.preferredModel || 'gemini-3.5-flash-lite'),
+          preferredSubject:
+            typeof data.preferredSubject === 'string' ? data.preferredSubject : undefined,
+          createdAtMs: parseTimestampMs(data.createdAt),
+          updatedAtMs: parseTimestampMs(data.updatedAt),
+        };
+      });
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
 }

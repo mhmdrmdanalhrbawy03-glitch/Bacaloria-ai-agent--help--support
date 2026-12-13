@@ -27,11 +27,47 @@ interface MessageBubbleProps {
 }
 
 const MODEL_NAMES: Record<string, string> = {
-  'gemini-4-hydrogen': 'استجابة فائقة السرعة',
+  'gemini-3.5-flash-lite': 'استجابة فورية ذكية',
+  'gemini-4-hydrogen': 'تحقق متقدم سريع',
   'gemini-3.8-flash': 'استجابة سريعة دقيقة',
   'gemini-4-neon': 'النموذج المتفوق',
   'gemini-4-carbon': 'التفكير العميق',
 };
+
+function cleanForSpeechChunks(rawText: string): string[] {
+  const normalized = rawText
+    .replace(/```[\s\S]*?```/g, ' تم إرفاق كود برمجي. ')
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1 على $2')
+    .replace(/\\int[^a-zA-Z\u0600-\u06FF]*/g, ' تكامل ')
+    .replace(/\\sqrt\{([^{}]+)\}/g, ' الجذر التربيعي لـ $1 ')
+    .replace(/[$#*`>_~|\\{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1800);
+
+  if (!normalized) return [];
+  if (normalized.length <= 260) return [normalized];
+
+  const parts = normalized.split(/(?<=[.!?؟\n])\s+|(?<=،)\s+(?=.{40,})/);
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const part of parts) {
+    const piece = part.trim();
+    if (!piece) continue;
+    const maxLen = chunks.length === 0 ? 220 : 340;
+    if (current && current.length + piece.length + 1 > maxLen) {
+      chunks.push(current.trim());
+      current = piece;
+    } else {
+      current = current ? `${current} ${piece}` : piece;
+    }
+  }
+  if (current.trim()) {
+    chunks.push(current.trim());
+  }
+  return chunks.length > 0 ? chunks : [normalized.slice(0, 260)];
+}
 
 export function MessageBubble({ message, onQuickFollowUp, onRetry }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
@@ -39,6 +75,8 @@ export function MessageBubble({ message, onQuickFollowUp, onRetry }: MessageBubb
   const [ttsError, setTtsError] = useState<string | null>(null);
   const [zoomedImage, setZoomedImage] = useState<{ src: string; alt: string } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const ttsSessionRef = useRef<number>(0);
 
   const isUser = message.role === 'user';
 
@@ -52,36 +90,82 @@ export function MessageBubble({ message, onQuickFollowUp, onRetry }: MessageBubb
     }
   };
 
+  const stopTtsPlayback = () => {
+    ttsSessionRef.current += 1;
+    ttsAbortRef.current?.abort();
+    ttsAbortRef.current = null;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
+    setTtsState('idle');
+  };
+
+  const fetchTtsAudio = async (chunkText: string, signal: AbortSignal): Promise<string> => {
+    const res = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({ text: chunkText }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.audioDataUrl) {
+      throw new Error(data.error || 'تعذر تشغيل الصوت.');
+    }
+    return data.audioDataUrl as string;
+  };
+
   const handleSpeak = async () => {
-    if (ttsState === 'playing') {
-      audioRef.current?.pause();
-      if (audioRef.current) audioRef.current.currentTime = 0;
-      setTtsState('idle');
+    if (ttsState === 'playing' || ttsState === 'loading') {
+      stopTtsPlayback();
       return;
     }
 
+    const chunks = cleanForSpeechChunks(message.content);
+    if (chunks.length === 0) return;
+
+    const sessionId = ++ttsSessionRef.current;
+    const controller = new AbortController();
+    ttsAbortRef.current = controller;
+
     setTtsError(null);
     setTtsState('loading');
+
     try {
-      const res = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: message.content }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.audioDataUrl) {
-        throw new Error(data.error || 'تعذر تشغيل الصوت.');
+      let nextPromise: Promise<string> | null = fetchTtsAudio(chunks[0], controller.signal);
+
+      for (let i = 0; i < chunks.length; i += 1) {
+        if (ttsSessionRef.current !== sessionId || !nextPromise) break;
+        const audioDataUrl = await nextPromise;
+        if (ttsSessionRef.current !== sessionId) break;
+
+        // Pre-fetch next chunk immediately while current chunk plays
+        nextPromise =
+          i + 1 < chunks.length
+            ? fetchTtsAudio(chunks[i + 1], controller.signal).catch(() => '')
+            : null;
+
+        if (!audioDataUrl) continue;
+
+        await new Promise<void>((resolve, reject) => {
+          const audio = new Audio(audioDataUrl);
+          audioRef.current = audio;
+          audio.onended = () => resolve();
+          audio.onerror = () => reject(new Error('تعذر تشغيل المقطع الصوتي.'));
+          setTtsState('playing');
+          void audio.play().catch(reject);
+        });
       }
 
-      const audio = new Audio(data.audioDataUrl);
-      audioRef.current = audio;
-      audio.onended = () => setTtsState('idle');
-      audio.onerror = () => setTtsState('idle');
-      await audio.play();
-      setTtsState('playing');
+      if (ttsSessionRef.current === sessionId) {
+        setTtsState('idle');
+      }
     } catch (err) {
-      setTtsError(err instanceof Error ? err.message : 'تعذر تحويل النص لصوت.');
-      setTtsState('idle');
+      if (ttsSessionRef.current === sessionId && !(err instanceof DOMException && err.name === 'AbortError')) {
+        setTtsError(err instanceof Error ? err.message : 'تعذر تحويل النص لصوت.');
+        setTtsState('idle');
+      }
     }
   };
 
@@ -271,18 +355,17 @@ export function MessageBubble({ message, onQuickFollowUp, onRetry }: MessageBubb
               <button
                 type="button"
                 onClick={handleSpeak}
-                disabled={ttsState === 'loading'}
-                className="inline-flex items-center gap-1.5 hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors"
               >
                 {ttsState === 'loading' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#5028E0]" />
                 ) : ttsState === 'playing' ? (
                   <Square className="w-3.5 h-3.5 text-rose-600" />
                 ) : (
                   <Volume2 className="w-3.5 h-3.5" />
                 )}
                 <span>
-                  {ttsState === 'loading' ? 'جاري التحويل...' : ttsState === 'playing' ? 'إيقاف الصوت' : 'استماع'}
+                  {ttsState === 'loading' ? 'جاري التحضير...' : ttsState === 'playing' ? 'إيقاف الصوت' : 'استماع'}
                 </span>
               </button>
 

@@ -47,6 +47,7 @@ import {
   signInWithGooglePopup,
   signOutUser,
   subscribeAllSupportTicketsAdmin,
+  subscribeAllUsersAdmin,
   subscribeUserConversations,
   subscribeUserSupportTickets,
   syncUserProfile,
@@ -62,6 +63,7 @@ import {
   type GroundingSource,
   type LocalAttachment,
   type SupportTicketItem,
+  type UserProfileSummary,
   type WorkspaceMode,
 } from './types/chat';
 import { Sidebar, type SidebarTab } from './components/Sidebar';
@@ -227,6 +229,7 @@ export default function App() {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [userTickets, setUserTickets] = useState<SupportTicketItem[]>([]);
   const [adminTickets, setAdminTickets] = useState<SupportTicketItem[]>([]);
+  const [adminUsers, setAdminUsers] = useState<UserProfileSummary[]>([]);
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
@@ -235,7 +238,7 @@ export default function App() {
   const [mode, setMode] = useState<WorkspaceMode>('baccalaureate');
   const [subject, setSubject] = useState<BaccalaureateSubject>('general');
   const [answerStyle, setAnswerStyle] = useState<AnswerStyle>('solve');
-  const [model, setModel] = useState<ChatModelId>('gemini-4-hydrogen');
+  const [model, setModel] = useState<ChatModelId>('gemini-3.5-flash-lite');
   const [useSearch, setUseSearch] = useState(false);
   const [deepThinking, setDeepThinking] = useState(false);
 
@@ -288,7 +291,7 @@ export default function App() {
       setAuthReady(true);
       if (currentUser) {
         try {
-          await syncUserProfile(currentUser, 'gemini-4-hydrogen');
+          await syncUserProfile(currentUser, 'gemini-3.5-flash-lite');
         } catch (err) {
           console.error(err);
         }
@@ -296,6 +299,7 @@ export default function App() {
         setConversations([]);
         setUserTickets([]);
         setAdminTickets([]);
+        setAdminUsers([]);
       }
     });
     return unsub;
@@ -326,11 +330,18 @@ export default function App() {
 
   useEffect(() => {
     if (!authReady || !user || user.email?.toLowerCase() !== ADMIN_EMAIL) return;
-    const unsub = subscribeAllSupportTicketsAdmin(
+    const unsubTickets = subscribeAllSupportTicketsAdmin(
       (list) => setAdminTickets(list),
       (err) => console.error(err)
     );
-    return unsub;
+    const unsubUsers = subscribeAllUsersAdmin(
+      (list) => setAdminUsers(list),
+      (err) => console.error(err)
+    );
+    return () => {
+      unsubTickets();
+      unsubUsers();
+    };
   }, [authReady, user]);
 
   useEffect(() => {
@@ -999,7 +1010,7 @@ export default function App() {
                 onOpenAdmin={isAdmin ? () => setActiveTab('admin') : undefined}
               />
             ) : activeTab === 'admin' ? (
-              <AdminDashboardPage user={user} tickets={adminTickets} />
+              <AdminDashboardPage user={user} tickets={adminTickets} users={adminUsers} />
             ) : activeTab === 'files' ? (
               <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-6 space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1138,7 +1149,8 @@ export default function App() {
                       onChange={(e) => setModel(e.target.value as ChatModelId)}
                       className="w-full px-3 py-2 text-xs rounded-lg bg-[#F4F5FB] dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                     >
-                      <option value="gemini-4-hydrogen">استجابة فائقة السرعة + دقة عالية (موصى به)</option>
+                      <option value="gemini-3.5-flash-lite">استجابة فورية ذكية (الأسرع — موصى به)</option>
+                      <option value="gemini-4-hydrogen">تحقق متقدم (Hydrogen)</option>
                       <option value="gemini-4-neon">النموذج المتفوق (Neon)</option>
                       <option value="gemini-4-carbon">التفكير العميق (Carbon)</option>
                     </select>
@@ -1655,7 +1667,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setActiveTab('home');
-                      setModel('gemini-4-hydrogen');
+                      setModel('gemini-3.5-flash-lite');
                       textareaRef.current?.focus();
                     }}
                     className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
