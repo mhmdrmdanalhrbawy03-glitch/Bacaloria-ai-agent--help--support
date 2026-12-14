@@ -118,6 +118,12 @@ export interface SupportThreadItem {
   messageCount: number;
   unreadByAdmin: boolean;
   unreadByUser: boolean;
+  adminTyping?: boolean;
+  adminTypingAtMs?: number;
+  userTyping?: boolean;
+  userTypingAtMs?: number;
+  adminLastReadAtMs?: number;
+  userLastReadAtMs?: number;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -136,6 +142,8 @@ export interface SupportChatMessageItem {
   createdAtMs: number;
 }
 
+export type PlatformRatingStatus = 'pending' | 'approved' | 'rejected';
+
 export interface PlatformRatingItem {
   id: string;
   uid: string;
@@ -143,11 +151,18 @@ export interface PlatformRatingItem {
   userPhotoURL?: string;
   rating: number;
   comment: string;
+  status: PlatformRatingStatus;
+  adminNote?: string;
   createdAtMs: number;
   updatedAtMs: number;
 }
 
 export type FeedbackType = 'suggestion' | 'complaint';
+export type FeedbackCategory =
+  | 'general_suggestion'
+  | 'technical_issue'
+  | 'content_issue'
+  | 'other';
 export type FeedbackStatus = 'new' | 'reviewed' | 'resolved';
 
 export interface FeedbackEntryItem {
@@ -156,8 +171,12 @@ export interface FeedbackEntryItem {
   userName: string;
   userEmail: string;
   type: FeedbackType;
+  category?: FeedbackCategory;
   subject: string;
   details: string;
+  attachmentKind?: 'none' | 'image' | 'file';
+  attachmentName?: string;
+  attachmentDataUrl?: string;
   status: FeedbackStatus;
   adminNote: string;
   createdAtMs: number;

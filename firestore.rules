@@ -137,7 +137,7 @@ service cloud.firestore {
 
     function isValidSupportThread(data, threadId) {
       return data.keys().hasAll(['ownerId', 'userName', 'userEmail', 'status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'userName', 'userEmail', 'userPhotoURL', 'status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'userName', 'userEmail', 'userPhotoURL', 'status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'adminTyping', 'adminTypingAt', 'userTyping', 'userTypingAt', 'adminLastReadAt', 'userLastReadAt', 'createdAt', 'updatedAt'])
         && data.ownerId is string
         && data.ownerId == threadId
         && data.ownerId.size() >= 1
@@ -158,6 +158,12 @@ service cloud.firestore {
         && data.messageCount <= 10000
         && data.unreadByAdmin is bool
         && data.unreadByUser is bool
+        && (!('adminTyping' in data) || data.adminTyping is bool)
+        && (!('userTyping' in data) || data.userTyping is bool)
+        && (!('adminTypingAt' in data) || data.adminTypingAt is timestamp)
+        && (!('userTypingAt' in data) || data.userTypingAt is timestamp)
+        && (!('adminLastReadAt' in data) || data.adminLastReadAt is timestamp)
+        && (!('userLastReadAt' in data) || data.userLastReadAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -187,10 +193,9 @@ service cloud.firestore {
     }
 
     function isValidPlatformRating(data, ratingId) {
-      return data.keys().hasAll(['uid', 'userName', 'rating', 'comment', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'userName', 'userPhotoURL', 'rating', 'comment', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'userName', 'rating', 'comment', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'userPhotoURL', 'rating', 'comment', 'status', 'adminNote', 'createdAt', 'updatedAt'])
         && data.uid is string
-        && data.uid == request.auth.uid
         && data.uid == ratingId
         && data.uid.size() >= 1
         && data.uid.size() <= 128
@@ -203,13 +208,15 @@ service cloud.firestore {
         && data.rating <= 5
         && data.comment is string
         && data.comment.size() <= 600
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidFeedbackEntry(data) {
       return data.keys().hasAll(['ownerId', 'userName', 'userEmail', 'type', 'subject', 'details', 'status', 'adminNote', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'userName', 'userEmail', 'type', 'subject', 'details', 'status', 'adminNote', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'userName', 'userEmail', 'type', 'category', 'subject', 'details', 'attachmentKind', 'attachmentName', 'attachmentDataUrl', 'status', 'adminNote', 'createdAt', 'updatedAt'])
         && data.ownerId is string
         && data.ownerId.size() >= 1
         && data.ownerId.size() <= 128
@@ -220,12 +227,16 @@ service cloud.firestore {
         && data.userEmail.size() >= 3
         && data.userEmail.size() <= 200
         && data.type in ['suggestion', 'complaint']
+        && (!('category' in data) || data.category in ['general_suggestion', 'technical_issue', 'content_issue', 'other'])
         && data.subject is string
         && data.subject.size() >= 2
         && data.subject.size() <= 160
         && data.details is string
         && data.details.size() >= 4
         && data.details.size() <= 2500
+        && (!('attachmentKind' in data) || data.attachmentKind in ['none', 'image', 'file'])
+        && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 160))
+        && (!('attachmentDataUrl' in data) || (data.attachmentDataUrl is string && data.attachmentDataUrl.size() <= 520000))
         && data.status in ['new', 'reviewed', 'resolved']
         && data.adminNote is string
         && data.adminNote.size() <= 1500
@@ -358,15 +369,22 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'updatedAt']))
+          (isAdmin()
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['adminTypingAt']) || incoming().adminTypingAt == request.time)
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['adminLastReadAt']) || incoming().adminLastReadAt == request.time)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'adminTyping', 'adminTypingAt', 'adminLastReadAt', 'updatedAt']))
           || (existing().ownerId == request.auth.uid
               && incoming().lastSenderRole == 'user'
               && incoming().unreadByUser == false
               && incoming().status in ['open', 'closed']
-              && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'userPhotoURL', 'status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'updatedAt']))
+              && (!incoming().diff(existing()).affectedKeys().hasAny(['userTypingAt']) || incoming().userTypingAt == request.time)
+              && (!incoming().diff(existing()).affectedKeys().hasAny(['userLastReadAt']) || incoming().userLastReadAt == request.time)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'userPhotoURL', 'status', 'lastMessagePreview', 'lastSenderRole', 'messageCount', 'unreadByAdmin', 'unreadByUser', 'userTyping', 'userTypingAt', 'userLastReadAt', 'updatedAt']))
           || (existing().ownerId == request.auth.uid
               && incoming().unreadByUser == false
-              && incoming().diff(existing()).affectedKeys().hasOnly(['unreadByUser', 'updatedAt']))
+              && (!incoming().diff(existing()).affectedKeys().hasAny(['userTypingAt']) || incoming().userTypingAt == request.time)
+              && (!incoming().diff(existing()).affectedKeys().hasAny(['userLastReadAt']) || incoming().userLastReadAt == request.time)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['unreadByUser', 'userLastReadAt', 'userTyping', 'userTypingAt', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidId(threadId);
 
@@ -398,23 +416,39 @@ service cloud.firestore {
     }
 
     match /platformRatings/{ratingId} {
-      allow get: if isValidId(ratingId);
-      allow list: if true;
+      allow get: if isValidId(ratingId)
+        && (
+          ('status' in existing() && existing().status == 'approved')
+          || (isVerifiedUser() && existing().uid == request.auth.uid)
+          || isAdmin()
+        );
+      allow list: if ('status' in existing() && existing().status == 'approved')
+        || (isVerifiedUser() && existing().uid == request.auth.uid)
+        || isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(ratingId)
         && ratingId == request.auth.uid
         && isValidPlatformRating(incoming(), ratingId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && (!('adminNote' in incoming()) || incoming().adminNote == '')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
         && isValidId(ratingId)
-        && ratingId == request.auth.uid
-        && existing().uid == request.auth.uid
         && isValidPlatformRating(incoming(), ratingId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'userPhotoURL', 'rating', 'comment', 'updatedAt']);
+        && (
+          (ratingId == request.auth.uid
+            && existing().uid == request.auth.uid
+            && incoming().status == 'pending'
+            && (!('adminNote' in incoming()) || incoming().adminNote == '')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'userPhotoURL', 'rating', 'comment', 'status', 'adminNote', 'updatedAt']))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']))
+        );
       allow delete: if isValidId(ratingId) && ((isVerifiedUser() && existing().uid == request.auth.uid) || isAdmin());
     }
 

@@ -2,16 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertCircle,
+  ArrowLeft,
   BookOpen,
   Brain,
+  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
+  Cog,
+  Download,
   FileText,
   Film,
+  Globe,
   GraduationCap,
   Headphones,
+  Heart,
   HelpCircle,
+  History,
   Image as ImageIcon,
   Inbox,
   Languages,
@@ -21,16 +28,22 @@ import {
   MessageSquare,
   MessageSquarePlus,
   Mic,
+  Moon,
+  MoreHorizontal,
   PenLine,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
   Sparkles,
   Star,
   Trash2,
+  UploadCloud,
   User as UserIcon,
   Users,
   Volume2,
+  X,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import {
@@ -39,6 +52,7 @@ import {
   deleteFeedbackEntryAdmin,
   deletePlatformRatingAdmin,
   deleteSupportTicketAdmin,
+  moderatePlatformRatingAdmin,
   replyToSupportTicketAdmin,
   submitPlatformRating,
   updateFeedbackEntryAdmin,
@@ -46,10 +60,12 @@ import {
 } from '../lib/firebase';
 import {
   ADMIN_EMAIL,
+  type FeedbackCategory,
   type FeedbackEntryItem,
   type FeedbackStatus,
   type FeedbackType,
   type PlatformRatingItem,
+  type PlatformRatingStatus,
   type SupportThreadItem,
   type SupportTicketCategory,
   type SupportTicketItem,
@@ -575,193 +591,1036 @@ export function SupportFullPage({
   );
 }
 
-export function RatingsFullPage({
+const FEEDBACK_STATUS_MAP: Record<FeedbackStatus, { label: string; cls: string }> = {
+  new: { label: 'جديدة · بانتظار المراجعة', cls: 'text-amber-600 dark:text-amber-300' },
+  reviewed: { label: 'قيد المراجعة', cls: 'text-[#5028E0] dark:text-indigo-300' },
+  resolved: { label: 'تمت المعالجة', cls: 'text-emerald-600 dark:text-emerald-300' },
+};
+
+const FEEDBACK_CATEGORY_OPTIONS: {
+  id: FeedbackCategory;
+  label: string;
+  type: FeedbackType;
+  defaultSubject: string;
+  placeholder: string;
+  icon: 'lightbulb' | 'cog' | 'file' | 'more';
+}[] = [
+  {
+    id: 'general_suggestion',
+    label: 'اقتراح عام',
+    type: 'suggestion',
+    defaultSubject: 'اقتراح تطوير عام',
+    placeholder: 'اكتب اقتراحك أو فكرتك لتطوير المنصة بالتفصيل هنا ...',
+    icon: 'lightbulb',
+  },
+  {
+    id: 'technical_issue',
+    label: 'مشكلة تقنية',
+    type: 'complaint',
+    defaultSubject: 'بلاغ عن مشكلة تقنية',
+    placeholder: 'صف المشكلة التقنية التي واجهتك ومتى ظهرت بالتفصيل ...',
+    icon: 'cog',
+  },
+  {
+    id: 'content_issue',
+    label: 'مشكلة في المحتوى',
+    type: 'complaint',
+    defaultSubject: 'ملاحظة على المحتوى أو الإجابات',
+    placeholder: 'أخبرنا عن الخطأ أو الملاحظة في المحتوى أو الشرح ...',
+    icon: 'file',
+  },
+  {
+    id: 'other',
+    label: 'أخرى',
+    type: 'suggestion',
+    defaultSubject: 'ملاحظة عامة',
+    placeholder: 'اكتب اقتراحك أو شكواك بالتفصيل هنا ...',
+    icon: 'more',
+  },
+];
+
+const RATING_MOODS: {
+  value: number;
+  label: string;
+  emoji: string;
+  activeRing: string;
+}[] = [
+  { value: 5, label: 'ممتازة', emoji: '😍', activeRing: 'border-[#5B2EFF] bg-[#F4F0FF] dark:bg-indigo-950/70' },
+  { value: 4, label: 'جيدة', emoji: '😊', activeRing: 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40' },
+  { value: 3, label: 'مقبولة', emoji: '😐', activeRing: 'border-amber-400 bg-amber-50/70 dark:bg-amber-950/40' },
+  { value: 2, label: 'سيئة', emoji: '🙁', activeRing: 'border-orange-400 bg-orange-50/70 dark:bg-orange-950/40' },
+  { value: 1, label: 'سيئة جداً', emoji: '😡', activeRing: 'border-rose-500 bg-rose-50/70 dark:bg-rose-950/40' },
+];
+
+const QUICK_SUGGESTION_IDEAS: {
+  label: string;
+  subject: string;
+  details: string;
+  icon: 'zap' | 'moon' | 'globe';
+}[] = [
+  {
+    label: 'تحسين سرعة البحث',
+    subject: 'تحسين سرعة البحث في المحادثات',
+    details: 'أقترح تسريع وتسهيل البحث داخل المحادثات القديمة حسب اسم المادة الدراسية.',
+    icon: 'zap',
+  },
+  {
+    label: 'إضافة وضع مظلم أفضل',
+    subject: 'تحسين تباين الوضع الليلي',
+    details: 'أقترح إضافة خيارات إضافية لتباين الوضع الليلي للمذاكرة الطويلة ليلاً.',
+    icon: 'moon',
+  },
+  {
+    label: 'دعم لغات أكثر',
+    subject: 'دعم تمارين اللغات الإضافية',
+    details: 'أقترح توسيع شروحات وتمارين اللغات الأجنبية والترجمة الفورية.',
+    icon: 'globe',
+  },
+];
+
+const CATEGORY_NAME_MAP: Record<FeedbackCategory, string> = {
+  general_suggestion: 'اقتراح عام',
+  technical_issue: 'مشكلة تقنية',
+  content_issue: 'مشكلة في المحتوى',
+  other: 'أخرى',
+};
+
+const MAX_FEEDBACK_FILE_BYTES = 340 * 1024;
+
+async function compressFeedbackImage(file: File): Promise<{
+  kind: 'image';
+  name: string;
+  dataUrl: string;
+}> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر قراءة الصورة.'));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => reject(new Error('تعذر معالجة الصورة المختارة.'));
+      img.onload = () => {
+        const maxDim = 1080;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('تعذر ضغط الصورة.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        let quality = 0.78;
+        let compressed = canvas.toDataURL('image/jpeg', quality);
+        while (compressed.length > 480000 && quality > 0.35) {
+          quality -= 0.12;
+          compressed = canvas.toDataURL('image/jpeg', quality);
+        }
+        if (compressed.length > 515000) {
+          reject(new Error('حجم الصورة كبير جداً بعد الضغط، اختر صورة أصغر.'));
+          return;
+        }
+        resolve({ kind: 'image', name: file.name || 'image.jpg', dataUrl: compressed });
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function FeedbackAndRatingsPage({
   user,
   isSigningIn,
   onSignIn,
   ratings,
+  userRating,
+  entries,
 }: {
   user: User | null;
   isSigningIn: boolean;
   onSignIn: () => void;
   ratings: PlatformRatingItem[];
+  userRating: PlatformRatingItem | null;
+  entries: FeedbackEntryItem[];
 }) {
-  const existingUserRating = user ? ratings.find((r) => r.uid === user.uid) : undefined;
-  const [selectedStars, setSelectedStars] = useState<number>(existingUserRating?.rating || 5);
-  const [hoverStars, setHoverStars] = useState<number>(0);
-  const [comment, setComment] = useState<string>(existingUserRating?.comment || '');
-  const [submitting, setSubmitting] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [selectedStars, setSelectedStars] = useState<number>(userRating?.rating || 5);
+  const [comment, setComment] = useState<string>(userRating?.comment || '');
+  const [submittingRating, setSubmittingRating] = useState(false);
+  const [ratingSuccessMsg, setRatingSuccessMsg] = useState<string | null>(null);
+  const [ratingErrorMsg, setRatingErrorMsg] = useState<string | null>(null);
   const syncedRatingKeyRef = useRef<string>('');
 
+  const [category, setCategory] = useState<FeedbackCategory>('general_suggestion');
+  const [otherType, setOtherType] = useState<FeedbackType>('suggestion');
+  const [subject, setSubject] = useState('');
+  const [details, setDetails] = useState('');
+  const [attachment, setAttachment] = useState<{
+    kind: 'image' | 'file';
+    name: string;
+    dataUrl: string;
+  } | null>(null);
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+  const [feedbackNotice, setFeedbackNotice] = useState<{
+    tone: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
+  const [showHistorySection, setShowHistorySection] = useState(true);
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'suggestion' | 'complaint' | 'resolved'>('all');
+  const [historySearch, setHistorySearch] = useState('');
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const historySectionRef = useRef<HTMLDivElement | null>(null);
+  const detailsTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
   useEffect(() => {
-    const key = existingUserRating
-      ? `${existingUserRating.uid}:${existingUserRating.updatedAtMs}`
+    const key = userRating
+      ? `${userRating.uid}:${userRating.updatedAtMs}:${userRating.status}`
       : user?.uid || 'anon';
     if (syncedRatingKeyRef.current !== key) {
       syncedRatingKeyRef.current = key;
-      if (existingUserRating) {
-        setSelectedStars(existingUserRating.rating);
-        setComment(existingUserRating.comment || '');
+      if (userRating) {
+        setSelectedStars(userRating.rating);
+        setComment(userRating.comment || '');
       }
     }
-  }, [existingUserRating, user?.uid]);
+  }, [userRating, user?.uid]);
+
+  const activeCategoryMeta =
+    FEEDBACK_CATEGORY_OPTIONS.find((c) => c.id === category) || FEEDBACK_CATEGORY_OPTIONS[0];
+
+  const effectiveType: FeedbackType =
+    category === 'other' ? otherType : activeCategoryMeta.type;
 
   const avgRating =
     ratings.length > 0
       ? (ratings.reduce((acc, r) => acc + r.rating, 0) / ratings.length).toFixed(1)
       : '5.0';
 
-  const handleSubmit = async () => {
-    if (!user) return;
-    setSubmitting(true);
-    setStatusMsg(null);
+  const handleRatingSubmit = async () => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    setSubmittingRating(true);
+    setRatingSuccessMsg(null);
+    setRatingErrorMsg(null);
     try {
       await submitPlatformRating(user, selectedStars, comment);
-      setStatusMsg(existingUserRating ? 'تم تحديث تقييمك بنجاح!' : 'شكراً لك! تم نشر تقييمك للمنصة.');
+      setRatingSuccessMsg('شكراً لك! تم استلام تقييمك وهو الآن بانتظار مراجعة الإدارة قبل النشر.');
     } catch {
-      setStatusMsg('حدث خطأ أثناء حفظ التقييم، حاول مجدداً.');
+      setRatingErrorMsg('تعذر حفظ التقييم حالياً. يرجى المحاولة مجدداً.');
     } finally {
-      setSubmitting(false);
+      setSubmittingRating(false);
     }
   };
 
+  const handleFeedbackFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFeedbackNotice(null);
+
+    try {
+      if (file.type.startsWith('image/')) {
+        const imgAtt = await compressFeedbackImage(file);
+        setAttachment(imgAtt);
+        return;
+      }
+
+      if (file.size > MAX_FEEDBACK_FILE_BYTES) {
+        setFeedbackNotice({
+          tone: 'err',
+          text: 'الحد الأقصى لحجم الملف المرفق هو 340 كيلوبايت.',
+        });
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onerror = () =>
+        setFeedbackNotice({ tone: 'err', text: 'تعذر قراءة الملف المرفق.' });
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        if (!dataUrl || dataUrl.length > 515000) {
+          setFeedbackNotice({
+            tone: 'err',
+            text: 'حجم الملف بعد الترميز يتجاوز الحد المسموح.',
+          });
+          return;
+        }
+        setAttachment({
+          kind: 'file',
+          name: file.name || 'attachment',
+          dataUrl,
+        });
+      };
+      reader.readAsDataURL(file);
+    } catch (err) {
+      setFeedbackNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'تعذر إرفاق الملف.',
+      });
+    }
+  };
+
+  const handleResetForm = () => {
+    setCategory('general_suggestion');
+    setOtherType('suggestion');
+    setSubject('');
+    setDetails('');
+    setAttachment(null);
+    setFeedbackNotice(null);
+  };
+
+  const handleFeedbackSubmit = async () => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    const cleanDetails = details.trim();
+    if (cleanDetails.length < 4) {
+      setFeedbackNotice({
+        tone: 'err',
+        text: 'يرجى كتابة تفاصيل الاقتراح أو الشكوى (4 أحرف على الأقل).',
+      });
+      detailsTextareaRef.current?.focus();
+      return;
+    }
+
+    const derivedSubject =
+      subject.trim().length >= 2
+        ? subject.trim()
+        : `${activeCategoryMeta.defaultSubject}: ${cleanDetails.slice(0, 42)}`;
+
+    setSubmittingFeedback(true);
+    setFeedbackNotice(null);
+    try {
+      await createFeedbackEntry(user, {
+        type: effectiveType,
+        category,
+        subject: derivedSubject,
+        details: cleanDetails,
+        attachment,
+      });
+      setSubject('');
+      setDetails('');
+      setAttachment(null);
+      setShowHistorySection(true);
+      setFeedbackNotice({
+        tone: 'ok',
+        text: 'تم إرسال رسالتك بنجاح! ستظهر للإدارة فوراً ويمكنك متابعتها في السجل بالأسفل.',
+      });
+    } catch {
+      setFeedbackNotice({
+        tone: 'err',
+        text: 'تعذر الإرسال حالياً. يرجى المحاولة مرة أخرى.',
+      });
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
+
+  const filteredEntries = entries.filter((entry) => {
+    if (historyFilter === 'suggestion' && entry.type !== 'suggestion') return false;
+    if (historyFilter === 'complaint' && entry.type !== 'complaint') return false;
+    if (historyFilter === 'resolved' && entry.status !== 'resolved') return false;
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      entry.subject.toLowerCase().includes(q) ||
+      entry.details.toLowerCase().includes(q)
+    );
+  });
+
+  const scrollToHistory = () => {
+    setShowHistorySection(true);
+    window.setTimeout(() => {
+      historySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   return (
-    <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-8 space-y-6">
-      <div className="rounded-2xl bg-gradient-to-l from-[#3D1CC4] via-[#5430E6] to-[#6D47F5] text-white p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-100">
-            <Star className="w-4 h-4 fill-amber-300 text-amber-300" />
-            <span>تقييمات وآراء طلابنا</span>
-          </div>
-          <h1 className="text-2xl font-bold">تقييم منصة مُعِين AI</h1>
-          <p className="text-xs sm:text-sm text-indigo-100/95">
-            رأيك وتقييمك يساعدنا على تحسين السرعة والدقة وجودة الشرح باستمرار.
-          </p>
-        </div>
+    <div className="flex-1 flex flex-col gap-5">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*,application/pdf,.txt,.md,.csv,.json,.doc,.docx"
+        onChange={handleFeedbackFileChange}
+        className="hidden"
+      />
 
-        <div className="px-5 py-3 rounded-2xl bg-white/15 border border-white/25 text-center backdrop-blur-xs">
-          <div className="text-2xl sm:text-3xl font-extrabold tabular-nums flex items-center justify-center gap-1.5">
-            <span>{avgRating}</span>
-            <Star className="w-6 h-6 fill-amber-300 text-amber-300" />
-          </div>
-          <div className="text-xs text-indigo-100 mt-0.5 tabular-nums">
-            {ratings.length > 0 ? `بناءً على ${ratings.length} تقييم` : 'كن أول من يقيّم المنصة'}
-          </div>
-        </div>
-      </div>
+      {/* 1. Cosmic Hero Banner matching Mockup */}
+      <section className="relative shrink-0 rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-l from-[#100938] via-[#211564] to-[#1D2D8F] text-white shadow-lg border border-indigo-900/40">
+        <img
+          src="/src/assets/images/hero_ai_tutor_banner_1797190838475.jpg"
+          alt="اقتراحاتك تهمنا وتقييم تجربتك"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-left opacity-25 sm:opacity-65 md:opacity-80 pointer-events-none select-none"
+        />
+        <div
+          className="absolute inset-0 bg-gradient-to-l from-[#100938]/95 via-[#1F1461]/85 to-[#1B2270]/35 pointer-events-none"
+          aria-hidden="true"
+        />
 
-      {/* Add / Edit Rating Box */}
-      <div className="p-5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 space-y-4">
-        <h2 className="text-base font-bold text-slate-900 dark:text-white">
-          {existingUserRating ? 'تعديل تقييمك للمنصة' : 'أضف تقييمك الآن'}
-        </h2>
+        {/* Subtle glowing Lightbulb & 5-Star Rating card SVG overlay on the left side */}
+        <svg
+          viewBox="0 0 240 120"
+          className="hidden md:block absolute left-8 top-1/2 -translate-y-1/2 w-52 h-28 opacity-90 pointer-events-none select-none"
+          aria-hidden="true"
+        >
+          <rect x="8" y="14" width="104" height="66" rx="16" fill="#4F46E5" fillOpacity="0.28" stroke="#7DD3FC" strokeOpacity="0.55" strokeWidth="1.5" />
+          <circle cx="60" cy="40" r="14" fill="#38BDF8" fillOpacity="0.25" stroke="#BAE6FD" strokeWidth="1.5" />
+          <path d="M55 40 C55 34, 65 34, 65 40 C65 44, 62 46, 62 49 L58 49 C58 46, 55 44, 55 40 Z" fill="#FDE047" />
+          <g fill="#FBBF24">
+            <circle cx="30" cy="67" r="3.5" />
+            <circle cx="45" cy="67" r="3.5" />
+            <circle cx="60" cy="67" r="3.5" />
+            <circle cx="75" cy="67" r="3.5" />
+            <circle cx="90" cy="67" r="3.5" />
+          </g>
+          <rect x="135" y="24" width="58" height="44" rx="14" fill="#6366F1" fillOpacity="0.35" stroke="#93C5FD" strokeOpacity="0.55" strokeWidth="1.5" />
+          <path d="M164 54 C156 48, 152 43, 156 38 C159 35, 162 37, 164 40 C166 37, 169 35, 172 38 C176 43, 172 48, 164 54 Z" fill="#38BDF8" />
+        </svg>
 
-        {!user ? (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-              سجّل الدخول بحساب Google لإضافة تقييمك بالنجوم وتعليقك حول المنصة.
-            </p>
-            <button
-              type="button"
-              onClick={onSignIn}
-              disabled={isSigningIn}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#5028E0] hover:bg-[#4320C7] text-white text-xs font-semibold transition-colors disabled:opacity-60"
-            >
-              <LogIn className="w-4 h-4" />
-              <span>{isSigningIn ? 'جاري الدخول...' : 'تسجيل الدخول بـ Google'}</span>
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-3.5">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                اختر تقييمك:
+        <div className="relative z-10 p-5 sm:p-8 md:pl-[34%] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-[0_0_24px_rgba(251,191,36,0.45)] shrink-0">
+                <Lightbulb className="w-6 h-6" />
               </span>
-              <div className="flex items-center gap-1">
-                {[1, 2, 3, 4, 5].map((starVal) => {
-                  const active = (hoverStars || selectedStars) >= starVal;
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                اقتراحاتك تهمنا
+              </h1>
+            </div>
+            <p className="text-xs sm:text-sm text-indigo-100/95 leading-relaxed">
+              شاركنا باقتراحاتك أو أبلغنا عن أي مشكلة لنقدم لك تجربة أفضل، وقيّم تجربتك معنا بعد مراجعة الإدارة
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0 px-4 py-2.5 rounded-2xl bg-white/10 border border-white/20 backdrop-blur-xs">
+            <div className="text-center">
+              <div className="text-lg sm:text-xl font-extrabold tabular-nums flex items-center gap-1">
+                <span>{avgRating}</span>
+                <Star className="w-4 h-4 fill-amber-300 text-amber-300" />
+              </div>
+              <div className="text-[11px] text-indigo-100/90 tabular-nums">
+                {ratings.length > 0 ? `${ratings.length} تقييم معتمد` : 'بانتظار التقييمات'}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Two-Column Cosmic Workspace matching Mockup */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* RIGHT COLUMN IN RTL: قيم تجربتك (Rate Your Experience + Moderation Status) */}
+        <div className="lg:col-span-5 space-y-4">
+          <div className="bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-sm">
+            {/* Cosmic Star Card Top Header */}
+            <div className="relative bg-gradient-to-l from-[#3D1CC4] via-[#5430E6] to-[#6B46F6] text-white p-5 sm:p-6 overflow-hidden">
+              <svg
+                viewBox="0 0 120 90"
+                className="absolute left-3 top-2 w-24 h-20 opacity-95 pointer-events-none select-none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M62 12 L71 32 L93 35 L77 50 L81 72 L62 61 L43 72 L47 50 L31 35 L53 32 Z"
+                  fill="#FBBF24"
+                  stroke="#FEF08A"
+                  strokeWidth="2"
+                />
+                <path
+                  d="M22 44 L26 52 L35 53 L28 59 L30 68 L22 63 L14 68 L16 59 L9 53 L18 52 Z"
+                  fill="#FDE047"
+                />
+                <circle cx="96" cy="24" r="3" fill="#E0F2FE" />
+                <circle cx="24" cy="22" r="2.5" fill="#DDD6FE" />
+              </svg>
+
+              <div className="relative z-10 pl-20 space-y-1">
+                <div className="flex items-center gap-2">
+                  <Star className="w-5 h-5 fill-amber-300 text-amber-300 shrink-0" />
+                  <h2 className="text-lg sm:text-xl font-extrabold">قيم تجربتك</h2>
+                </div>
+                <p className="text-xs text-indigo-100/95 leading-relaxed">
+                  رأيك يساعدنا على التحسين وتقديم الأفضل
+                </p>
+              </div>
+            </div>
+
+            {/* Card Body */}
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  كيف كانت تجربتك مع مُعِين AI؟
+                </span>
+                <span className="text-xs font-bold text-[#5028E0] dark:text-indigo-300 tabular-nums">
+                  {selectedStars} / 5 نجوم
+                </span>
+              </div>
+
+              {/* 5 Emoji Reaction Cards */}
+              <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+                {RATING_MOODS.map((mood) => {
+                  const selected = selectedStars === mood.value;
                   return (
                     <button
-                      key={starVal}
+                      key={mood.value}
                       type="button"
-                      onMouseEnter={() => setHoverStars(starVal)}
-                      onMouseLeave={() => setHoverStars(0)}
-                      onClick={() => setSelectedStars(starVal)}
-                      className="p-1 transition-transform hover:scale-110"
-                      aria-label={`تقييم ${starVal} نجوم`}
+                      onClick={() => setSelectedStars(mood.value)}
+                      className={`relative flex flex-col items-center justify-center gap-1.5 py-3 px-1 rounded-2xl border transition-all ${
+                        selected
+                          ? `${mood.activeRing} ring-2 ring-[#5B2EFF]/25 shadow-xs scale-[1.02]`
+                          : 'border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-indigo-300'
+                      }`}
                     >
-                      <Star
-                        className={`w-6 h-6 ${
-                          active
-                            ? 'fill-amber-400 text-amber-400'
-                            : 'text-slate-300 dark:text-slate-600'
+                      {selected && (
+                        <span className="absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full bg-[#5B2EFF] text-white flex items-center justify-center shadow-xs">
+                          <Check className="w-3 h-3" />
+                        </span>
+                      )}
+                      <span className="text-2xl sm:text-[26px] leading-none">{mood.emoji}</span>
+                      <span
+                        className={`text-[10px] sm:text-[11px] font-bold whitespace-nowrap ${
+                          selected
+                            ? 'text-[#3D1CC4] dark:text-indigo-200'
+                            : 'text-slate-600 dark:text-slate-300'
                         }`}
-                      />
+                      >
+                        {mood.label}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-              <span className="text-xs font-bold text-[#5028E0] dark:text-indigo-300 tabular-nums">
-                ({selectedStars} / 5)
-              </span>
-            </div>
 
-            <textarea
-              rows={3}
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              maxLength={600}
-              placeholder="شاركنا تجربتك مع مُعِين AI في الحل والمذاكرة والتسميع..."
-              className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none"
-            />
+              {/* Optional Comment Field */}
+              <div className="relative">
+                <PenLine className="w-4 h-4 text-[#5028E0] dark:text-indigo-300 absolute right-3.5 top-3.5 pointer-events-none" />
+                <input
+                  type="text"
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  maxLength={600}
+                  placeholder="أضف تعليقاً اختيارياً ..."
+                  className="w-full pr-10 pl-4 py-3 text-xs sm:text-sm rounded-2xl bg-[#F7F8FD] dark:bg-slate-900 border border-indigo-100 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+              </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              {statusMsg ? (
-                <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                  {statusMsg}
-                </span>
-              ) : (
-                <span className="text-[11px] text-slate-500">
-                  يمكنك تعديل تقييمك في أي وقت.
-                </span>
+              {ratingErrorMsg && (
+                <div className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                  {ratingErrorMsg}
+                </div>
               )}
 
               <button
                 type="button"
-                onClick={() => void handleSubmit()}
-                disabled={submitting}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] text-white text-xs font-semibold transition-all disabled:opacity-60"
+                onClick={() => void handleRatingSubmit()}
+                disabled={submittingRating || (!user && isSigningIn)}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#0EA5E9] hover:brightness-110 text-white text-xs sm:text-sm font-bold shadow-md transition-all disabled:opacity-60"
               >
-                <Star className="w-3.5 h-3.5" />
+                <Star className="w-4 h-4 fill-white" />
                 <span>
-                  {submitting
-                    ? 'جاري الحفظ...'
-                    : existingUserRating
-                      ? 'تحديث التقييم'
-                      : 'نشر التقييم'}
+                  {!user
+                    ? isSigningIn
+                      ? 'جاري تسجيل الدخول...'
+                      : 'سجّل الدخول لإرسال التقييم'
+                    : submittingRating
+                      ? 'جاري الإرسال للمراجعة...'
+                      : userRating
+                        ? 'تحديث التقييم وإرساله للمراجعة'
+                        : 'إرسال التقييم'}
                 </span>
               </button>
+
+              <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
+                تخضع جميع التقييمات لمراجعة الإدارة قبل عرضها في الصفحة العامة.
+              </p>
             </div>
           </div>
-        )}
+
+          {/* Thank-You & Real Moderation Status Strip */}
+          <div className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#11162A] border border-indigo-100 dark:border-slate-800 px-5 py-4 shadow-xs flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {userRating?.status === 'rejected' ? (
+                <AlertCircle className="w-6 h-6 text-amber-500 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" />
+              )}
+              <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-snug">
+                {ratingSuccessMsg ? (
+                  ratingSuccessMsg
+                ) : userRating?.status === 'pending' ? (
+                  'تقييمك قيد مراجعة الإدارة وسيُعتمد ويُعرض قريباً'
+                ) : userRating?.status === 'approved' ? (
+                  'شكراً لك! .. تم اعتماد تقييمك ونشره في المنصة'
+                ) : userRating?.status === 'rejected' ? (
+                  <span>
+                    لم يتم نشر التقييم{userRating.adminNote ? `: ${userRating.adminNote}` : ' — يمكنك تعديله وإعادة إرساله'}
+                  </span>
+                ) : (
+                  'شكراً لك! .. رأيك يصنع فرقاً كبيراً معنا'
+                )}
+              </div>
+            </div>
+            <Heart className="w-5 h-5 text-[#6B46F6] fill-[#6B46F6] shrink-0" />
+          </div>
+        </div>
+
+        {/* LEFT COLUMN IN RTL: الاقتراحات والشكاوي */}
+        <div className="lg:col-span-7 bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">
+          {/* Header Row */}
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#5B2EFF] to-[#4320C7] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <MessageSquare className="w-5 h-5" />
+              </span>
+              <div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+                  الاقتراحات والشكاوي
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  أخبرنا بما يدور في ذهنك .. نحن نستمع إليك دائماً
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={scrollToHistory}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#F4F6FD] dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-indigo-100 dark:border-slate-700 text-xs font-bold text-[#3D1CC4] dark:text-indigo-300 transition-colors whitespace-nowrap"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>السجل السابق ({entries.length})</span>
+            </button>
+          </div>
+
+          {/* 4 Interactive Category Pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            {FEEDBACK_CATEGORY_OPTIONS.map((opt) => {
+              const active = category === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setCategory(opt.id)}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-[13px] font-bold transition-all whitespace-nowrap ${
+                    active
+                      ? 'bg-gradient-to-l from-[#5B2EFF] to-[#4F46E5] text-white shadow-md'
+                      : 'bg-[#F7F8FD] dark:bg-slate-900 border border-indigo-100 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#5028E0]'
+                  }`}
+                >
+                  {opt.icon === 'lightbulb' ? (
+                    <Lightbulb className={`w-4 h-4 ${active ? 'text-amber-300' : 'text-[#5028E0] dark:text-indigo-300'}`} />
+                  ) : opt.icon === 'cog' ? (
+                    <Cog className={`w-4 h-4 ${active ? 'text-sky-200' : 'text-[#5028E0] dark:text-indigo-300'}`} />
+                  ) : opt.icon === 'file' ? (
+                    <FileText className={`w-4 h-4 ${active ? 'text-indigo-100' : 'text-[#5028E0] dark:text-indigo-300'}`} />
+                  ) : (
+                    <MoreHorizontal className={`w-4 h-4 ${active ? 'text-white' : 'text-[#5028E0] dark:text-indigo-300'}`} />
+                  )}
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {category === 'other' && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-slate-500 dark:text-slate-400 font-semibold">التصنيف:</span>
+              <button
+                type="button"
+                onClick={() => setOtherType('suggestion')}
+                className={`px-3 py-1 rounded-full font-bold transition-colors ${
+                  otherType === 'suggestion'
+                    ? 'bg-[#5028E0] text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                اقتراح
+              </button>
+              <button
+                type="button"
+                onClick={() => setOtherType('complaint')}
+                className={`px-3 py-1 rounded-full font-bold transition-colors ${
+                  otherType === 'complaint'
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                شكوى
+              </button>
+            </div>
+          )}
+
+          {/* Optional Clean Subject + Detailed Textarea */}
+          <div className="space-y-3">
+            <input
+              type="text"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              maxLength={160}
+              placeholder="عنوان مختصر للموضوع (اختياري)..."
+              className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-2xl bg-[#FAFBFD] dark:bg-slate-900 border border-indigo-100 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            />
+
+            <div className="relative">
+              <PenLine className="w-4 h-4 text-[#5028E0] dark:text-indigo-300 absolute right-4 top-3.5 pointer-events-none" />
+              <textarea
+                ref={detailsTextareaRef}
+                rows={5}
+                value={details}
+                onChange={(e) => setDetails(e.target.value)}
+                maxLength={1000}
+                placeholder={activeCategoryMeta.placeholder}
+                className="w-full pr-10 pl-4 pt-3 pb-7 text-xs sm:text-sm rounded-2xl bg-[#FAFBFD] dark:bg-slate-900 border border-indigo-200/80 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none"
+              />
+              <span className="absolute left-3.5 bottom-2.5 text-[11px] font-semibold text-slate-400 tabular-nums">
+                {details.length} / 1000
+              </span>
+            </div>
+          </div>
+
+          {/* Dashed Optional File Attachment Box */}
+          {attachment ? (
+            <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#F4F6FD] dark:bg-slate-900 border border-indigo-200 dark:border-slate-700">
+              <div className="flex items-center gap-3 min-w-0">
+                {attachment.kind === 'image' ? (
+                  <img
+                    src={attachment.dataUrl}
+                    alt={attachment.name}
+                    className="w-11 h-11 rounded-xl object-cover shrink-0 border border-indigo-200"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center shrink-0">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {attachment.name}
+                  </div>
+                  <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                    جاهز للإرسال مع رسالتك
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAttachment(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
+                aria-label="إزالة الملف"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full py-3.5 px-4 rounded-2xl border-2 border-dashed border-indigo-200 dark:border-slate-700 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20 transition-colors flex items-center justify-center gap-3 text-right"
+            >
+              <UploadCloud className="w-6 h-6 text-[#5028E0] dark:text-indigo-300 shrink-0" />
+              <div>
+                <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">
+                  إرفاق ملف (اختياري)
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  صور، مستندات PDF، ملفات نصية...
+                </div>
+              </div>
+            </button>
+          )}
+
+          {feedbackNotice && (
+            <div
+              className={`px-4 py-2.5 rounded-xl text-xs font-semibold ${
+                feedbackNotice.tone === 'ok'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                  : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+              }`}
+            >
+              {feedbackNotice.text}
+            </div>
+          )}
+
+          {/* Action Buttons Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => void handleFeedbackSubmit()}
+              disabled={submittingFeedback || (!user && isSigningIn)}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#2563EB] hover:brightness-110 text-white text-xs sm:text-sm font-bold shadow-md transition-all disabled:opacity-60"
+            >
+              <Send className="w-4 h-4" />
+              <span>
+                {!user
+                  ? isSigningIn
+                    ? 'جاري تسجيل الدخول...'
+                    : 'سجّل الدخول للإرسال'
+                  : submittingFeedback
+                    ? 'جاري الإرسال...'
+                    : 'إرسال'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetForm}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#F7F8FD] dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-indigo-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-bold transition-colors"
+            >
+              <RotateCcw className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+              <span>مسح النموذج</span>
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* Ratings Feed */}
-      <div className="space-y-3">
-        <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-          آراء المستخدمين ({ratings.length})
-        </h3>
+      {/* 3. Quick Recent Suggestions Strip matching Mockup */}
+      <div className="bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 px-4 sm:px-6 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white shrink-0">
+            <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+            <span>أبرز الاقتراحات الأخيرة</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {entries.length > 0
+              ? entries.slice(0, 3).map((e) => (
+                  <button
+                    key={e.id}
+                    type="button"
+                    onClick={scrollToHistory}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F4F6FD] dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-indigo-200/70 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors max-w-[200px]"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span className="truncate">{e.subject}</span>
+                  </button>
+                ))
+              : QUICK_SUGGESTION_IDEAS.map((idea) => (
+                  <button
+                    key={idea.label}
+                    type="button"
+                    onClick={() => {
+                      setCategory('general_suggestion');
+                      setSubject(idea.subject);
+                      setDetails(idea.details);
+                      detailsTextareaRef.current?.focus();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F4F6FD] dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-indigo-200/70 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                  >
+                    {idea.icon === 'zap' ? (
+                      <Zap className="w-3.5 h-3.5 text-amber-500" />
+                    ) : idea.icon === 'moon' ? (
+                      <Moon className="w-3.5 h-3.5 text-[#5028E0] dark:text-indigo-300" />
+                    ) : (
+                      <Globe className="w-3.5 h-3.5 text-sky-500" />
+                    )}
+                    <span>{idea.label}</span>
+                  </button>
+                ))}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={scrollToHistory}
+          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#EEF2FF] dark:bg-indigo-950/60 hover:bg-indigo-100 text-xs font-bold text-[#3D1CC4] dark:text-indigo-300 transition-colors shrink-0"
+        >
+          <span>عرض الكل</span>
+          <ArrowLeft className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* 4. Organized Suggestions & Complaints History Section */}
+      {showHistorySection && (
+        <section
+          ref={historySectionRef}
+          className="bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 dark:border-slate-800 pb-4">
+            <div className="space-y-0.5">
+              <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                <MessageSquarePlus className="w-5 h-5 text-[#5028E0] dark:text-indigo-300" />
+                <span>سجل اقتراحاتك وشكاويك المنظم</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                متابعة فورية لحالة كل طلب وتعليق الإدارة عليه
+              </p>
+            </div>
+
+            {user && (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="بحث في السجل..."
+                    className="pr-8 pl-3 py-1.5 text-xs rounded-full bg-[#F7F8FD] dark:bg-slate-900 border border-indigo-100 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1 p-1 rounded-full bg-[#F4F6FD] dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 text-xs">
+                  {(
+                    [
+                      { id: 'all', label: 'الكل' },
+                      { id: 'suggestion', label: 'الاقتراحات' },
+                      { id: 'complaint', label: 'الشكاوي' },
+                      { id: 'resolved', label: 'المعالَجة' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setHistoryFilter(f.id)}
+                      className={`px-3 py-1 rounded-full font-semibold transition-colors whitespace-nowrap ${
+                        historyFilter === f.id
+                          ? 'bg-[#5028E0] text-white shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-[#5028E0]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {!user ? (
+            <div className="py-8 text-center space-y-3">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                سجّل الدخول بحساب Google لعرض سجل اقتراحاتك وشكاويك ومتابعة ردود الإدارة.
+              </p>
+              <button
+                type="button"
+                onClick={onSignIn}
+                disabled={isSigningIn}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5028E0] hover:bg-[#4320C7] text-white text-xs font-bold"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>{isSigningIn ? 'جاري الدخول...' : 'تسجيل الدخول بـ Google'}</span>
+              </button>
+            </div>
+          ) : filteredEntries.length === 0 ? (
+            <div className="py-10 text-center rounded-2xl border border-dashed border-indigo-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+              {entries.length === 0
+                ? 'لم ترسل أي اقتراحات أو شكاوى بعد.'
+                : 'لا توجد عناصر مطابقة للبحث أو التصنيف المحدد.'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredEntries.map((entry) => {
+                const st = FEEDBACK_STATUS_MAP[entry.status] || FEEDBACK_STATUS_MAP.new;
+                const catLabel = entry.category
+                  ? CATEGORY_NAME_MAP[entry.category]
+                  : entry.type === 'complaint'
+                    ? 'شكوى'
+                    : 'اقتراح';
+                const dateStr = new Date(entry.createdAtMs).toLocaleDateString('ar-EG', {
+                  dateStyle: 'medium',
+                });
+
+                return (
+                  <article
+                    key={entry.id}
+                    className="p-4 sm:p-5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/60 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+                          <span
+                            className={`font-bold ${
+                              entry.type === 'complaint'
+                                ? 'text-rose-600 dark:text-rose-300'
+                                : 'text-[#5028E0] dark:text-indigo-300'
+                            }`}
+                          >
+                            {catLabel}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">{dateStr}</span>
+                        </div>
+                        <span className={`font-bold ${st.cls}`}>{st.label}</span>
+                      </div>
+
+                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white leading-snug">
+                        {entry.subject}
+                      </h4>
+
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
+                        {entry.details}
+                      </p>
+
+                      {entry.attachmentKind === 'image' && entry.attachmentDataUrl && (
+                        <img
+                          src={entry.attachmentDataUrl}
+                          alt={entry.attachmentName || 'مرفق'}
+                          className="max-h-40 rounded-xl border border-indigo-100 dark:border-slate-700 object-cover"
+                        />
+                      )}
+                      {entry.attachmentKind === 'file' && entry.attachmentDataUrl && (
+                        <a
+                          href={entry.attachmentDataUrl}
+                          download={entry.attachmentName || 'attachment'}
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-indigo-100 dark:border-slate-700 text-xs font-semibold text-[#5028E0] dark:text-indigo-300"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{entry.attachmentName || 'ملف مرفق'}</span>
+                        </a>
+                      )}
+                    </div>
+
+                    {entry.adminNote && (
+                      <div className="p-3 rounded-xl bg-[#EEF0FF] dark:bg-indigo-950/60 border border-indigo-200/70 dark:border-indigo-800/60 text-xs text-slate-800 dark:text-slate-100">
+                        <strong className="text-[#5028E0] dark:text-indigo-300">رد الإدارة: </strong>
+                        {entry.adminNote}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 5. Approved Student Ratings Feed (Moderated by Admin) */}
+      <section className="bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 dark:border-slate-800 pb-3.5">
+          <div>
+            <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <Star className="w-5 h-5 fill-amber-400 text-amber-400" />
+              <span>تقييمات الطلاب المعتمدة ({ratings.length})</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              التقييمات المعروضة هنا تمت مراجعتها واعتمادها من إدارة المنصة
+            </p>
+          </div>
+        </div>
+
         {ratings.length === 0 ? (
-          <div className="py-12 text-center rounded-2xl border border-dashed border-indigo-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
-            لا توجد تقييمات منشورة بعد — شاركنا أول تقييم للمنصة!
+          <div className="py-10 text-center rounded-2xl border border-dashed border-indigo-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+            لا توجد تقييمات معتمدة للعرض العام بعد — شاركنا تقييمك وستتم مراجعته فوراً!
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {ratings.map((item) => (
               <div
                 key={item.id}
-                className="p-4 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-2.5"
+                className="p-4 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/60 space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -810,216 +1669,7 @@ export function RatingsFullPage({
             ))}
           </div>
         )}
-      </div>
-    </div>
-  );
-}
-
-const FEEDBACK_STATUS_MAP: Record<FeedbackStatus, { label: string; cls: string }> = {
-  new: { label: 'جديدة · بانتظار المراجعة', cls: 'text-amber-600 dark:text-amber-300' },
-  reviewed: { label: 'قيد المراجعة', cls: 'text-[#5028E0] dark:text-indigo-300' },
-  resolved: { label: 'تمت المعالجة', cls: 'text-emerald-600 dark:text-emerald-300' },
-};
-
-export function FeedbackFullPage({
-  user,
-  isSigningIn,
-  onSignIn,
-  entries,
-}: {
-  user: User | null;
-  isSigningIn: boolean;
-  onSignIn: () => void;
-  entries: FeedbackEntryItem[];
-}) {
-  const [type, setType] = useState<FeedbackType>('suggestion');
-  const [subject, setSubject] = useState('');
-  const [details, setDetails] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const handleSubmit = async () => {
-    if (!user) return;
-    if (subject.trim().length < 2 || details.trim().length < 4) {
-      setNotice('يرجى كتابة عنوان واضح وتفاصيل للاقتراح أو الشكوى.');
-      return;
-    }
-    setSubmitting(true);
-    setNotice(null);
-    try {
-      await createFeedbackEntry(user, { type, subject, details });
-      setSubject('');
-      setDetails('');
-      setNotice('تم إرسال رسالتك بنجاح! ستظهر للإدارة مباشرة.');
-    } catch {
-      setNotice('تعذر الإرسال حالياً. يرجى المحاولة مرة أخرى.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-8 space-y-6">
-      <div className="border-b border-indigo-100 dark:border-slate-800 pb-5 space-y-1.5">
-        <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5028E0] dark:text-indigo-300">
-          <MessageSquarePlus className="w-4 h-4" />
-          <span>صندوق التطوير والملاحظات</span>
-        </div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-          الاقتراحات والشكاوي
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-          شاركنا أفكارك لتطوير المنصة أو أبلغ عن أي مشكلة تواجهك ليتم حلها ومتابعتها مباشرة.
-        </p>
-      </div>
-
-      {!user ? (
-        <div className="p-8 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 text-center space-y-3 max-w-md mx-auto">
-          <MessageSquarePlus className="w-9 h-9 text-[#5028E0] mx-auto" />
-          <div className="text-sm font-bold text-slate-900 dark:text-white">
-            سجّل الدخول لإرسال اقتراح أو شكوى
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            ستتمكن من متابعة حالة طلبك ورد الإدارة عليه في نفس الصفحة.
-          </p>
-          <button
-            type="button"
-            onClick={onSignIn}
-            disabled={isSigningIn}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#5028E0] hover:bg-[#4320C7] text-white text-xs font-semibold"
-          >
-            <LogIn className="w-4 h-4" />
-            <span>{isSigningIn ? 'جاري الدخول...' : 'تسجيل الدخول بـ Google'}</span>
-          </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Submission Form */}
-          <div className="lg:col-span-5 p-5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 space-y-4 h-fit">
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-indigo-50/80 dark:bg-slate-950 border border-indigo-100 dark:border-slate-800 text-xs">
-              <button
-                type="button"
-                onClick={() => setType('suggestion')}
-                className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg font-semibold transition-colors ${
-                  type === 'suggestion'
-                    ? 'bg-[#5028E0] text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                <Lightbulb className="w-3.5 h-3.5" />
-                <span>اقتراح تطوير</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setType('complaint')}
-                className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg font-semibold transition-colors ${
-                  type === 'complaint'
-                    ? 'bg-rose-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                <AlertCircle className="w-3.5 h-3.5" />
-                <span>شكوى أو مشكلة</span>
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                العنوان
-              </label>
-              <input
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                maxLength={160}
-                placeholder={type === 'suggestion' ? 'مثال: إضافة ملخصات لمادة التاريخ' : 'مثال: مشكلة عند رفع ملف معين'}
-                className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                التفاصيل
-              </label>
-              <textarea
-                rows={4}
-                value={details}
-                onChange={(e) => setDetails(e.target.value)}
-                maxLength={2500}
-                placeholder="اشرح اقتراحك أو شكواك بالتفصيل..."
-                className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none"
-              />
-            </div>
-
-            {notice && (
-              <div className="text-xs font-semibold text-[#5028E0] dark:text-indigo-300">
-                {notice}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void handleSubmit()}
-              disabled={submitting}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] text-white text-xs font-semibold transition-all disabled:opacity-60"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>{submitting ? 'جاري الإرسال...' : type === 'suggestion' ? 'إرسال الاقتراح' : 'إرسال الشكوى'}</span>
-            </button>
-          </div>
-
-          {/* User's Feedback History */}
-          <div className="lg:col-span-7 space-y-3">
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-              سجل اقتراحاتك وشكاويك ({entries.length})
-            </h2>
-            {entries.length === 0 ? (
-              <div className="py-12 text-center rounded-2xl border border-dashed border-indigo-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
-                لم ترسل أي اقتراحات أو شكاوى بعد.
-              </div>
-            ) : (
-              entries.map((entry) => {
-                const st = FEEDBACK_STATUS_MAP[entry.status] || FEEDBACK_STATUS_MAP.new;
-                return (
-                  <div
-                    key={entry.id}
-                    className="p-4 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-2"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                            entry.type === 'complaint'
-                              ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300'
-                              : 'bg-indigo-50 dark:bg-indigo-950/50 text-[#5028E0] dark:text-indigo-300'
-                          }`}
-                        >
-                          {entry.type === 'complaint' ? 'شكوى' : 'اقتراح'}
-                        </span>
-                        <span className="text-sm font-bold text-slate-900 dark:text-white">
-                          {entry.subject}
-                        </span>
-                      </div>
-                      <span className={`text-xs font-semibold ${st.cls}`}>{st.label}</span>
-                    </div>
-
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-                      {entry.details}
-                    </p>
-
-                    {entry.adminNote && (
-                      <div className="p-3 rounded-xl bg-[#EEF0FF] dark:bg-indigo-950/50 text-xs text-slate-800 dark:text-slate-100">
-                        <strong className="text-[#5028E0] dark:text-indigo-300">تعليق الإدارة: </strong>
-                        {entry.adminNote}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
+      </section>
     </div>
   );
 }
@@ -1050,6 +1700,8 @@ export function AdminDashboardPage({
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState('');
   const [feedbackFilter, setFeedbackFilter] = useState<'all' | FeedbackType>('all');
+  const [ratingFilter, setRatingFilter] = useState<'all' | PlatformRatingStatus>('pending');
+  const [ratingNoteDrafts, setRatingNoteDrafts] = useState<Record<string, string>>({});
   const [feedbackNoteDrafts, setFeedbackNoteDrafts] = useState<Record<string, string>>({});
   const [filterStatus, setFilterStatus] = useState<'all' | SupportTicketStatus>('all');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
@@ -1110,15 +1762,40 @@ export function AdminDashboardPage({
 
   const totalUserConversations = users.reduce((sum, u) => sum + (u.conversationCount || 0), 0);
   const totalUserMessages = users.reduce((sum, u) => sum + (u.messageCount || 0), 0);
+  const approvedRatings = platformRatings.filter((r) => r.status === 'approved');
+  const pendingRatingsCount = platformRatings.filter((r) => r.status === 'pending').length;
   const avgScore =
-    platformRatings.length > 0
-      ? (platformRatings.reduce((acc, r) => acc + r.rating, 0) / platformRatings.length).toFixed(1)
+    approvedRatings.length > 0
+      ? (approvedRatings.reduce((acc, r) => acc + r.rating, 0) / approvedRatings.length).toFixed(1)
       : '5.0';
 
   const filteredFeedback =
     feedbackFilter === 'all'
       ? feedbackEntries
       : feedbackEntries.filter((f) => f.type === feedbackFilter);
+
+  const filteredAdminRatings =
+    ratingFilter === 'all'
+      ? platformRatings
+      : platformRatings.filter((r) => r.status === ratingFilter);
+
+  const handleModerateRating = async (item: PlatformRatingItem, nextStatus: PlatformRatingStatus) => {
+    setSavingId(item.id);
+    setNotice(null);
+    try {
+      const note = (ratingNoteDrafts[item.id] ?? item.adminNote ?? '').trim();
+      await moderatePlatformRatingAdmin(item.id, nextStatus, note);
+      setNotice(
+        nextStatus === 'approved'
+          ? `تم اعتماد ونشر تقييم "${item.userName}".`
+          : `تم تحديث حالة تقييم "${item.userName}" إلى مرفوض.`
+      );
+    } catch {
+      setNotice('تعذر تحديث حالة التقييم.');
+    } finally {
+      setSavingId(null);
+    }
+  };
 
   const handleSaveFeedbackAdmin = async (entry: FeedbackEntryItem, status: FeedbackStatus) => {
     setSavingId(entry.id);
@@ -1237,6 +1914,11 @@ export function AdminDashboardPage({
           >
             <Star className="w-3.5 h-3.5" />
             <span>التقييمات ({platformRatings.length})</span>
+            {pendingRatingsCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] tabular-nums">
+                {pendingRatingsCount}
+              </span>
+            )}
           </button>
           {tickets.length > 0 && (
             <button
@@ -1314,8 +1996,18 @@ export function AdminDashboardPage({
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate" dir="ltr">
                         {thread.userEmail}
                       </div>
-                      <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
-                        {thread.lastMessagePreview || 'بدء محادثة جديدة'}
+                      <div className="text-[11px] truncate">
+                        {thread.userTyping &&
+                        typeof thread.userTypingAtMs === 'number' &&
+                        Math.abs(Date.now() - thread.userTypingAtMs) < 15000 ? (
+                          <span className="font-bold text-[#5028E0] dark:text-sky-400">
+                            يكتب الآن...
+                          </span>
+                        ) : (
+                          <span className="text-slate-600 dark:text-slate-300">
+                            {thread.lastMessagePreview || 'بدء محادثة جديدة'}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </button>
@@ -1548,6 +2240,24 @@ export function AdminDashboardPage({
                     {entry.details}
                   </p>
 
+                  {entry.attachmentKind === 'image' && entry.attachmentDataUrl && (
+                    <img
+                      src={entry.attachmentDataUrl}
+                      alt={entry.attachmentName || 'صورة مرفقة'}
+                      className="max-h-48 rounded-xl border border-indigo-100 dark:border-slate-700 object-cover"
+                    />
+                  )}
+                  {entry.attachmentKind === 'file' && entry.attachmentDataUrl && (
+                    <a
+                      href={entry.attachmentDataUrl}
+                      download={entry.attachmentName || 'attachment'}
+                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-indigo-100 dark:border-slate-700 text-xs font-semibold text-[#5028E0] dark:text-indigo-300"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{entry.attachmentName || 'تحميل المرفق'}</span>
+                    </a>
+                  )}
+
                   <div className="space-y-2">
                     <textarea
                       rows={2}
@@ -1584,52 +2294,137 @@ export function AdminDashboardPage({
         </div>
       ) : adminSection === 'ratings' ? (
         <div className="flex-1 overflow-y-auto space-y-4">
-          {platformRatings.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {(
+              [
+                {
+                  id: 'pending',
+                  label: `بانتظار المراجعة (${platformRatings.filter((r) => r.status === 'pending').length})`,
+                },
+                {
+                  id: 'approved',
+                  label: `معتمدة ومنشورة (${platformRatings.filter((r) => r.status === 'approved').length})`,
+                },
+                {
+                  id: 'rejected',
+                  label: `مرفوضة (${platformRatings.filter((r) => r.status === 'rejected').length})`,
+                },
+                { id: 'all', label: `الكل (${platformRatings.length})` },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setRatingFilter(f.id)}
+                className={`px-3 py-1.5 rounded-lg border transition-colors tabular-nums ${
+                  ratingFilter === f.id
+                    ? 'bg-[#5028E0] border-[#5028E0] text-white font-semibold'
+                    : 'border-indigo-100 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {filteredAdminRatings.length === 0 ? (
             <div className="py-16 text-center rounded-2xl border border-dashed border-indigo-200 dark:border-slate-700 text-xs text-slate-500">
-              لا توجد تقييمات حتى الآن.
+              لا توجد تقييمات في هذا القسم حالياً.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {platformRatings.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-4 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                        {item.userName}
-                      </span>
-                      <div className="flex items-center gap-0.5">
-                        {[1, 2, 3, 4, 5].map((s) => (
-                          <Star
-                            key={s}
-                            className={`w-3.5 h-3.5 ${
-                              s <= item.rating
-                                ? 'fill-amber-400 text-amber-400'
-                                : 'text-slate-300 dark:text-slate-700'
-                            }`}
-                          />
-                        ))}
+              {filteredAdminRatings.map((item) => {
+                const noteVal = ratingNoteDrafts[item.id] ?? item.adminNote ?? '';
+                return (
+                  <div
+                    key={item.id}
+                    className="p-4 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {item.userName}
+                        </span>
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              className={`w-3.5 h-3.5 ${
+                                s <= item.rating
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : 'text-slate-300 dark:text-slate-700'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold ${
+                            item.status === 'approved'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : item.status === 'rejected'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {item.status === 'approved'
+                            ? '· معتمد'
+                            : item.status === 'rejected'
+                              ? '· مرفوض'
+                              : '· بانتظار المراجعة'}
+                        </span>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void deletePlatformRatingAdmin(item.id)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
+                        title="حذف التقييم"
+                        aria-label="حذف التقييم"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void deletePlatformRatingAdmin(item.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
-                      title="حذف التقييم"
-                      aria-label="حذف التقييم"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+
+                    {item.comment && (
+                      <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap p-2.5 rounded-xl bg-white dark:bg-slate-950 border border-indigo-100/70 dark:border-slate-800">
+                        {item.comment}
+                      </p>
+                    )}
+
+                    <input
+                      type="text"
+                      value={noteVal}
+                      onChange={(e) =>
+                        setRatingNoteDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
+                      }
+                      maxLength={400}
+                      placeholder="ملاحظة للطالب (اختياري، مثلاً سبب الرفض)..."
+                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                    />
+
+                    <div className="flex flex-wrap justify-end gap-2 text-xs">
+                      <button
+                        type="button"
+                        disabled={savingId === item.id || item.status === 'rejected'}
+                        onClick={() => void handleModerateRating(item, 'rejected')}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-300 font-semibold disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>رفض</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingId === item.id || item.status === 'approved'}
+                        onClick={() => void handleModerateRating(item, 'approved')}
+                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>اعتماد ونشر</span>
+                      </button>
+                    </div>
                   </div>
-                  {item.comment && (
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-                      {item.comment}
-                    </p>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -26,13 +26,17 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ensureSupportThreadForUser,
   markSupportThreadRead,
   sendSupportChatMessage,
+  setSupportThreadTyping,
+  subscribeSupportThread,
   subscribeSupportThreadMessages,
 } from '../lib/firebase';
 import type {
   SupportChatAttachment,
   SupportChatMessageItem,
+  SupportThreadItem,
 } from '../types/chat';
 
 export interface SupportQuickPrompt {
@@ -128,6 +132,7 @@ export function SupportChatPanel({
   containerClassName,
 }: SupportChatPanelProps) {
   const [messages, setMessages] = useState<SupportChatMessageItem[]>([]);
+  const [thread, setThread] = useState<SupportThreadItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
   const [pendingAttachment, setPendingAttachment] = useState<SupportChatAttachment | null>(null);
@@ -135,6 +140,7 @@ export function SupportChatPanel({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [zoomedImg, setZoomedImg] = useState<{ src: string; alt: string } | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [isOtherTyping, setIsOtherTyping] = useState(false);
 
   // Voice recording state
   const [recording, setRecording] = useState(false);
@@ -149,9 +155,23 @@ export function SupportChatPanel({
   const emojiMenuRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
+  // Live typing & real read-receipt tracking refs
+  const lastMarkedReadSigRef = useRef<string>('');
+  const lastTypingPingAtRef = useRef<number>(0);
+  const typingActiveSentRef = useRef<boolean>(false);
+  const typingStopTimeoutRef = useRef<number | null>(null);
+  const otherTypingExpireTimeoutRef = useRef<number | null>(null);
+  const prevOtherTypingAtRef = useRef<number | undefined>(undefined);
+  const isFirstThreadSnapRef = useRef<boolean>(true);
+
   useEffect(() => {
     setLoading(true);
-    const unsub = subscribeSupportThreadMessages(
+    lastMarkedReadSigRef.current = '';
+    isFirstThreadSnapRef.current = true;
+    prevOtherTypingAtRef.current = undefined;
+    setIsOtherTyping(false);
+
+    const unsubMsgs = subscribeSupportThreadMessages(
       threadId,
       (list) => {
         setMessages(list);
@@ -162,18 +182,98 @@ export function SupportChatPanel({
         setLoading(false);
       }
     );
-    return unsub;
-  }, [threadId]);
 
+    const unsubThread = subscribeSupportThread(
+      threadId,
+      (t) => {
+        setThread(t);
+        const otherTyping = viewerRole === 'user' ? Boolean(t?.adminTyping) : Boolean(t?.userTyping);
+        const otherTypingAt = viewerRole === 'user' ? t?.adminTypingAtMs : t?.userTypingAtMs;
+
+        if (!otherTyping) {
+          setIsOtherTyping(false);
+          if (otherTypingExpireTimeoutRef.current) {
+            window.clearTimeout(otherTypingExpireTimeoutRef.current);
+            otherTypingExpireTimeoutRef.current = null;
+          }
+        } else {
+          const changed = otherTypingAt !== prevOtherTypingAtRef.current;
+          const isRecentOnMount =
+            isFirstThreadSnapRef.current &&
+            typeof otherTypingAt === 'number' &&
+            Math.abs(Date.now() - otherTypingAt) < 20000;
+
+          if (changed || isRecentOnMount) {
+            setIsOtherTyping(true);
+            if (otherTypingExpireTimeoutRef.current) {
+              window.clearTimeout(otherTypingExpireTimeoutRef.current);
+            }
+            otherTypingExpireTimeoutRef.current = window.setTimeout(() => {
+              setIsOtherTyping(false);
+            }, 9500);
+          }
+        }
+        prevOtherTypingAtRef.current = otherTypingAt;
+        isFirstThreadSnapRef.current = false;
+      },
+      (err) => {
+        console.error(err);
+      }
+    );
+
+    return () => {
+      unsubMsgs();
+      unsubThread();
+      if (otherTypingExpireTimeoutRef.current) {
+        window.clearTimeout(otherTypingExpireTimeoutRef.current);
+        otherTypingExpireTimeoutRef.current = null;
+      }
+    };
+  }, [threadId, viewerRole]);
+
+  // Real read receipt: mark thread read ONLY when the viewer actually opens & views unread incoming messages
   useEffect(() => {
-    if (hasUnreadForViewer) {
-      void markSupportThreadRead(threadId, viewerRole).catch(() => {});
-    }
-  }, [hasUnreadForViewer, threadId, viewerRole, messages.length]);
+    if (!thread) return;
+    const incomingRole = viewerRole === 'admin' ? 'user' : 'admin';
+    const incomingMsgs = messages.filter((m) => m.senderRole === incomingRole);
+    const latestIncomingMs =
+      incomingMsgs.length > 0 ? incomingMsgs[incomingMsgs.length - 1].createdAtMs : 0;
+
+    const viewerLastReadMs =
+      viewerRole === 'admin' ? thread.adminLastReadAtMs ?? 0 : thread.userLastReadAtMs ?? 0;
+    const unreadFlag =
+      Boolean(hasUnreadForViewer) ||
+      (viewerRole === 'admin' ? thread.unreadByAdmin : thread.unreadByUser);
+    const needsReadSync =
+      unreadFlag || (latestIncomingMs > 0 && latestIncomingMs > viewerLastReadMs + 500);
+
+    if (!needsReadSync) return;
+
+    const sig = `${threadId}:${viewerRole}:${incomingMsgs.length}:${latestIncomingMs}:${unreadFlag}`;
+    if (lastMarkedReadSigRef.current === sig) return;
+    lastMarkedReadSigRef.current = sig;
+
+    void markSupportThreadRead(threadId, viewerRole).catch(() => {
+      lastMarkedReadSigRef.current = '';
+    });
+  }, [thread, messages, hasUnreadForViewer, threadId, viewerRole]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+  }, [messages.length, isOtherTyping]);
+
+  // Clear local typing ping on unmount or thread switch
+  useEffect(() => {
+    return () => {
+      if (typingStopTimeoutRef.current) {
+        window.clearTimeout(typingStopTimeoutRef.current);
+      }
+      if (typingActiveSentRef.current) {
+        typingActiveSentRef.current = false;
+        void setSupportThreadTyping(threadId, viewerRole, false);
+      }
+    };
+  }, [threadId, viewerRole]);
 
   useEffect(() => {
     const handleClickOutside = (ev: MouseEvent) => {
@@ -188,6 +288,41 @@ export function SupportChatPanel({
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, [showEmojiPicker]);
+
+  const stopTypingSignal = () => {
+    if (typingStopTimeoutRef.current) {
+      window.clearTimeout(typingStopTimeoutRef.current);
+      typingStopTimeoutRef.current = null;
+    }
+    if (typingActiveSentRef.current) {
+      typingActiveSentRef.current = false;
+      void setSupportThreadTyping(threadId, viewerRole, false);
+    }
+  };
+
+  const triggerTypingSignal = async (nextVal: string) => {
+    if (!nextVal.trim()) {
+      stopTypingSignal();
+      return;
+    }
+
+    if (typingStopTimeoutRef.current) {
+      window.clearTimeout(typingStopTimeoutRef.current);
+    }
+    typingStopTimeoutRef.current = window.setTimeout(() => {
+      stopTypingSignal();
+    }, 3400);
+
+    const now = Date.now();
+    if (!typingActiveSentRef.current || now - lastTypingPingAtRef.current > 2400) {
+      lastTypingPingAtRef.current = now;
+      typingActiveSentRef.current = true;
+      if (viewerRole === 'user' && !thread) {
+        await ensureSupportThreadForUser(currentUser).catch(() => {});
+      }
+      void setSupportThreadTyping(threadId, viewerRole, true);
+    }
+  };
 
   const handleFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -314,6 +449,12 @@ export function SupportChatPanel({
     const trimmed = text.trim();
     if ((!trimmed && !attToSend) || sending) return;
 
+    if (typingStopTimeoutRef.current) {
+      window.clearTimeout(typingStopTimeoutRef.current);
+      typingStopTimeoutRef.current = null;
+    }
+    typingActiveSentRef.current = false;
+
     setSending(true);
     setErrorMsg(null);
     const prevText = trimmed;
@@ -354,6 +495,23 @@ export function SupportChatPanel({
     return `${m}:${s}`;
   };
 
+  // Compute real read status per own message
+  const isMessageReadByRecipient = (msg: SupportChatMessageItem): boolean => {
+    if (!thread) return false;
+    if (msg.senderRole === 'user') {
+      if (thread.unreadByAdmin) return false;
+      if (typeof thread.adminLastReadAtMs !== 'number') return false;
+      return msg.createdAtMs <= thread.adminLastReadAtMs + 800;
+    }
+    if (thread.unreadByUser) return false;
+    if (typeof thread.userLastReadAtMs !== 'number') return false;
+    return msg.createdAtMs <= thread.userLastReadAtMs + 800;
+  };
+
+  const ownMessages = messages.filter((m) => m.senderRole === viewerRole);
+  const lastSeenOwnMsgId =
+    [...ownMessages].reverse().find((m) => isMessageReadByRecipient(m))?.id ?? null;
+
   return (
     <div
       className={`flex flex-col bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-sm ${
@@ -383,11 +541,15 @@ export function SupportChatPanel({
             <div className="text-sm sm:text-[15px] font-extrabold text-slate-900 dark:text-white truncate">
               {headerTitle}
             </div>
-            {headerSubtitle && (
+            {isOtherTyping ? (
+              <div className="text-[11px] sm:text-xs font-bold text-[#5028E0] dark:text-sky-400 flex items-center gap-1.5">
+                <span>{viewerRole === 'user' ? 'فريق الدعم الفني يكتب الآن...' : 'الطالب يكتب الآن...'}</span>
+              </div>
+            ) : headerSubtitle ? (
               <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
                 {headerSubtitle}
               </div>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -423,6 +585,8 @@ export function SupportChatPanel({
               minute: '2-digit',
             });
             const isUserBubbleStyle = viewerRole === 'user' && isOwn;
+            const seenByOther = isOwn ? isMessageReadByRecipient(msg) : false;
+            const showSeenText = isOwn && seenByOther && msg.id === lastSeenOwnMsgId;
 
             return (
               <div
@@ -523,7 +687,7 @@ export function SupportChatPanel({
                   )}
 
                   <div
-                    className={`flex items-center justify-end gap-1 text-[10px] tabular-nums ${
+                    className={`flex items-center justify-end gap-1.5 text-[10px] tabular-nums ${
                       isUserBubbleStyle
                         ? 'text-slate-500 dark:text-slate-400'
                         : isOwn
@@ -531,14 +695,44 @@ export function SupportChatPanel({
                           : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
+                    {showSeenText && (
+                      <span
+                        className={`font-semibold ${
+                          isOwn && !isUserBubbleStyle
+                            ? 'text-sky-200'
+                            : 'text-[#0284C7] dark:text-sky-400'
+                        }`}
+                      >
+                        {viewerRole === 'user' ? 'شاهدتها الإدارة' : 'تمت القراءة'}
+                      </span>
+                    )}
                     <span>{timeStr}</span>
-                    <CheckCheck
-                      className={`w-3.5 h-3.5 ${
-                        isOwn && !isUserBubbleStyle
-                          ? 'text-sky-200'
-                          : 'text-[#5028E0] dark:text-sky-400'
-                      }`}
-                    />
+                    {isOwn && (
+                      <span
+                        title={
+                          seenByOther
+                            ? viewerRole === 'user'
+                              ? 'تمت المشاهدة من الإدارة'
+                              : 'قرأها الطالب'
+                            : viewerRole === 'user'
+                              ? 'تم الإرسال · بانتظار مشاهدة الإدارة'
+                              : 'تم الإرسال · بانتظار قراءة الطالب'
+                        }
+                        className="inline-flex items-center"
+                      >
+                        <CheckCheck
+                          className={`w-4 h-4 transition-colors ${
+                            seenByOther
+                              ? isOwn && !isUserBubbleStyle
+                                ? 'text-sky-300'
+                                : 'text-[#0EA5E9] dark:text-sky-400'
+                              : isOwn && !isUserBubbleStyle
+                                ? 'text-white/45'
+                                : 'text-slate-400/75 dark:text-slate-500'
+                          }`}
+                        />
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -555,6 +749,30 @@ export function SupportChatPanel({
             );
           })
         )}
+
+        {/* Real-time Typing Indicator Bubble */}
+        {isOtherTyping && (
+          <div className="flex items-end gap-2 justify-end">
+            <div className="rounded-2xl rounded-bl-sm px-4 py-2.5 bg-gradient-to-l from-[#F4EEFF] to-white dark:from-slate-900 dark:to-slate-900 border border-indigo-200/80 dark:border-slate-700 shadow-2xs flex items-center gap-2.5">
+              <span className="text-[11px] font-bold text-[#5028E0] dark:text-indigo-300">
+                {viewerRole === 'user' ? 'الإدارة تكتب الآن' : `${headerTitle} يكتب الآن`}
+              </span>
+              <span className="inline-flex items-center gap-1" aria-hidden="true">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#5028E0] dark:bg-sky-400 animate-bounce [animation-delay:-0.3s]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#5028E0] dark:bg-sky-400 animate-bounce [animation-delay:-0.15s]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#5028E0] dark:bg-sky-400 animate-bounce" />
+              </span>
+            </div>
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-[#5028E0] to-[#3B82F6] text-white flex items-center justify-center shrink-0 shadow-2xs">
+              {viewerRole === 'user' ? (
+                <Headphones className="w-4 h-4" />
+              ) : (
+                <UserIcon className="w-4 h-4" />
+              )}
+            </div>
+          </div>
+        )}
+
         <div ref={endRef} />
       </div>
 
@@ -569,6 +787,7 @@ export function SupportChatPanel({
                 onClick={() => {
                   if (!qp.focusOnly && qp.promptText) {
                     setText(qp.promptText);
+                    void triggerTypingSignal(qp.promptText);
                   }
                   textareaRef.current?.focus();
                 }}
@@ -672,7 +891,12 @@ export function SupportChatPanel({
               ref={textareaRef}
               rows={1}
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setText(val);
+                void triggerTypingSignal(val);
+              }}
+              onBlur={() => stopTypingSignal()}
               onKeyDown={handleKeyDown}
               placeholder="اكتب رسالتك هنا ..."
               className="flex-1 resize-none bg-transparent py-2 px-2 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-28 overflow-y-auto"
@@ -695,7 +919,9 @@ export function SupportChatPanel({
                       key={em}
                       type="button"
                       onClick={() => {
-                        setText((prev) => `${prev}${em}`);
+                        const nextVal = `${text}${em}`;
+                        setText(nextVal);
+                        void triggerTypingSignal(nextVal);
                         setShowEmojiPicker(false);
                         textareaRef.current?.focus();
                       }}

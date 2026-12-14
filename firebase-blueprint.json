@@ -262,6 +262,28 @@
         "unreadByUser": {
           "type": "boolean"
         },
+        "adminTyping": {
+          "type": "boolean"
+        },
+        "adminTypingAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "userTyping": {
+          "type": "boolean"
+        },
+        "userTypingAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "adminLastReadAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "userLastReadAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -330,7 +352,7 @@
     },
     "PlatformRating": {
       "title": "PlatformRating",
-      "description": "User rating and public review for the platform (no PII)",
+      "description": "User rating and moderated review for the platform requiring admin approval before public display",
       "type": "object",
       "properties": {
         "uid": {
@@ -355,6 +377,15 @@
           "type": "string",
           "maxLength": 600
         },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "maxLength": 24
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 400
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -364,11 +395,11 @@
           "format": "date-time"
         }
       },
-      "required": ["uid", "userName", "rating", "comment", "createdAt", "updatedAt"]
+      "required": ["uid", "userName", "rating", "comment", "status", "createdAt", "updatedAt"]
     },
     "FeedbackEntry": {
       "title": "FeedbackEntry",
-      "description": "User suggestion or complaint with admin status and note",
+      "description": "User suggestion or complaint with optional attachment and admin status/note",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -393,6 +424,11 @@
           "enum": ["suggestion", "complaint"],
           "maxLength": 24
         },
+        "category": {
+          "type": "string",
+          "enum": ["general_suggestion", "technical_issue", "content_issue", "other"],
+          "maxLength": 32
+        },
         "subject": {
           "type": "string",
           "minLength": 2,
@@ -402,6 +438,19 @@
           "type": "string",
           "minLength": 4,
           "maxLength": 2500
+        },
+        "attachmentKind": {
+          "type": "string",
+          "enum": ["none", "image", "file"],
+          "maxLength": 16
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "attachmentDataUrl": {
+          "type": "string",
+          "maxLength": 520000
         },
         "status": {
           "type": "string",

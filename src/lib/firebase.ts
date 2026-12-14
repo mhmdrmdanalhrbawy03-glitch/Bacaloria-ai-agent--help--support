@@ -30,11 +30,13 @@ import type {
   ChatMessageItem,
   ChatModelId,
   ConversationSummary,
+  FeedbackCategory,
   FeedbackEntryItem,
   FeedbackStatus,
   FeedbackType,
   GroundingSource,
   PlatformRatingItem,
+  PlatformRatingStatus,
   SupportChatAttachment,
   SupportChatMessageItem,
   SupportThreadItem,
@@ -136,6 +138,16 @@ function parseTimestampMs(val: unknown): number {
     return (val as { toMillis: () => number }).toMillis();
   }
   return Date.now();
+}
+
+function parseOptionalTimestampMs(val: unknown): number | undefined {
+  if (val instanceof Timestamp) {
+    return val.toMillis();
+  }
+  if (val && typeof val === 'object' && 'toMillis' in val && typeof (val as { toMillis: () => number }).toMillis === 'function') {
+    return (val as { toMillis: () => number }).toMillis();
+  }
+  return undefined;
 }
 
 export async function syncUserProfile(user: User, preferredModel: ChatModelId = 'gemini-3.5-flash-lite') {
@@ -633,6 +645,12 @@ function mapSupportThreadDoc(id: string, data: Record<string, unknown>): Support
     messageCount: Number(data.messageCount || 0),
     unreadByAdmin: Boolean(data.unreadByAdmin),
     unreadByUser: Boolean(data.unreadByUser),
+    adminTyping: Boolean(data.adminTyping),
+    adminTypingAtMs: parseOptionalTimestampMs(data.adminTypingAt),
+    userTyping: Boolean(data.userTyping),
+    userTypingAtMs: parseOptionalTimestampMs(data.userTypingAt),
+    adminLastReadAtMs: parseOptionalTimestampMs(data.adminLastReadAt),
+    userLastReadAtMs: parseOptionalTimestampMs(data.userLastReadAt),
     createdAtMs: parseTimestampMs(data.createdAt),
     updatedAtMs: parseTimestampMs(data.updatedAt),
   };
@@ -726,6 +744,9 @@ export async function sendSupportChatMessage(params: {
       status: params.senderRole === 'admin' ? 'replied' : 'open',
       unreadByAdmin: params.senderRole === 'user',
       unreadByUser: params.senderRole === 'admin',
+      ...(params.senderRole === 'admin'
+        ? { adminTyping: false, adminLastReadAt: serverTimestamp() }
+        : { userTyping: false, userLastReadAt: serverTimestamp() }),
       updatedAt: serverTimestamp(),
     };
 
@@ -747,11 +768,40 @@ export async function markSupportThreadRead(threadId: string, role: 'user' | 'ad
   const path = `supportThreads/${safeId}`;
   try {
     await updateDoc(doc(db, 'supportThreads', safeId), {
-      ...(role === 'admin' ? { unreadByAdmin: false } : { unreadByUser: false }),
+      ...(role === 'admin'
+        ? { unreadByAdmin: false, adminLastReadAt: serverTimestamp() }
+        : { unreadByUser: false, userLastReadAt: serverTimestamp() }),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function setSupportThreadTyping(
+  threadId: string,
+  role: 'user' | 'admin',
+  isTyping: boolean
+): Promise<void> {
+  const safeId = toSafeId(threadId);
+  const ref = doc(db, 'supportThreads', safeId);
+  try {
+    if (role === 'admin') {
+      await updateDoc(ref, {
+        adminTyping: isTyping,
+        ...(isTyping ? { adminTypingAt: serverTimestamp() } : {}),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        unreadByUser: false,
+        userTyping: isTyping,
+        ...(isTyping ? { userTypingAt: serverTimestamp() } : {}),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-blocking live typing heartbeat
   }
 }
 
@@ -771,12 +821,12 @@ export async function updateSupportThreadStatusAdmin(
   }
 }
 
-export function subscribeUserSupportThread(
-  uid: string,
+export function subscribeSupportThread(
+  threadId: string,
   onData: (thread: SupportThreadItem | null) => void,
   onError: (err: unknown) => void
 ): Unsubscribe {
-  const safeId = toSafeId(uid);
+  const safeId = toSafeId(threadId);
   const path = `supportThreads/${safeId}`;
   return onSnapshot(
     doc(db, 'supportThreads', safeId),
@@ -795,6 +845,14 @@ export function subscribeUserSupportThread(
       }
     }
   );
+}
+
+export function subscribeUserSupportThread(
+  uid: string,
+  onData: (thread: SupportThreadItem | null) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  return subscribeSupportThread(uid, onData, onError);
 }
 
 export function subscribeAllSupportThreadsAdmin(
@@ -874,6 +932,26 @@ export function subscribeSupportThreadMessages(
   );
 }
 
+function mapPlatformRatingDoc(id: string, data: Record<string, unknown>): PlatformRatingItem {
+  const rawStatus = data.status;
+  const status: PlatformRatingStatus =
+    rawStatus === 'approved' || rawStatus === 'rejected' || rawStatus === 'pending'
+      ? rawStatus
+      : 'pending';
+  return {
+    id,
+    uid: String(data.uid || id),
+    userName: String(data.userName || 'طالب'),
+    userPhotoURL: typeof data.userPhotoURL === 'string' ? data.userPhotoURL : undefined,
+    rating: Math.max(1, Math.min(5, Number(data.rating || 5))),
+    comment: String(data.comment || ''),
+    status,
+    adminNote: typeof data.adminNote === 'string' ? data.adminNote : undefined,
+    createdAtMs: parseTimestampMs(data.createdAt),
+    updatedAtMs: parseTimestampMs(data.updatedAt),
+  };
+}
+
 export async function submitPlatformRating(
   user: User,
   rating: number,
@@ -895,6 +973,8 @@ export async function submitPlatformRating(
         userName,
         rating: clampedRating,
         comment: cleanComment,
+        status: 'pending',
+        adminNote: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -905,6 +985,8 @@ export async function submitPlatformRating(
         userName,
         rating: clampedRating,
         comment: cleanComment,
+        status: 'pending',
+        adminNote: '',
         updatedAt: serverTimestamp(),
       };
       if (userPhotoURL) patch.userPhotoURL = userPhotoURL;
@@ -915,29 +997,21 @@ export async function submitPlatformRating(
   }
 }
 
-export function subscribePlatformRatings(
+export function subscribeApprovedPlatformRatings(
   onData: (ratings: PlatformRatingItem[]) => void,
   onError: (err: unknown) => void
 ): Unsubscribe {
   const path = 'platformRatings';
-  const q = query(collection(db, path), limit(100));
+  const q = query(
+    collection(db, path),
+    where('status', '==', 'approved'),
+    limit(100)
+  );
 
   return onSnapshot(
     q,
     (snapshot) => {
-      const list: PlatformRatingItem[] = snapshot.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          uid: String(data.uid || d.id),
-          userName: String(data.userName || 'طالب'),
-          userPhotoURL: typeof data.userPhotoURL === 'string' ? data.userPhotoURL : undefined,
-          rating: Math.max(1, Math.min(5, Number(data.rating || 5))),
-          comment: String(data.comment || ''),
-          createdAtMs: parseTimestampMs(data.createdAt),
-          updatedAtMs: parseTimestampMs(data.updatedAt),
-        };
-      });
+      const list = snapshot.docs.map((d) => mapPlatformRatingDoc(d.id, d.data()));
       list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
       onData(list);
     },
@@ -949,6 +1023,78 @@ export function subscribePlatformRatings(
       }
     }
   );
+}
+
+export function subscribeUserPlatformRating(
+  uid: string,
+  onData: (rating: PlatformRatingItem | null) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const safeId = toSafeId(uid);
+  const path = `platformRatings/${safeId}`;
+  return onSnapshot(
+    doc(db, 'platformRatings', safeId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+      } else {
+        onData(mapPlatformRatingDoc(snap.id, snap.data()));
+      }
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeAllPlatformRatingsAdmin(
+  onData: (ratings: PlatformRatingItem[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'platformRatings';
+  const q = query(collection(db, path), limit(150));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => mapPlatformRatingDoc(d.id, d.data()));
+      list.sort((a, b) => {
+        if (a.status === 'pending' && b.status !== 'pending') return -1;
+        if (a.status !== 'pending' && b.status === 'pending') return 1;
+        return b.updatedAtMs - a.updatedAtMs;
+      });
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function moderatePlatformRatingAdmin(
+  ratingId: string,
+  status: PlatformRatingStatus,
+  adminNote = ''
+): Promise<void> {
+  const safeId = toSafeId(ratingId);
+  const path = `platformRatings/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'platformRatings', safeId), {
+      status,
+      adminNote: adminNote.trim().slice(0, 400),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
 }
 
 export async function deletePlatformRatingAdmin(ratingId: string): Promise<void> {
@@ -968,8 +1114,22 @@ function mapFeedbackEntryDoc(id: string, data: Record<string, unknown>): Feedbac
     userName: String(data.userName || 'مستخدم'),
     userEmail: String(data.userEmail || ''),
     type: data.type === 'complaint' ? 'complaint' : 'suggestion',
+    category:
+      data.category === 'general_suggestion' ||
+      data.category === 'technical_issue' ||
+      data.category === 'content_issue' ||
+      data.category === 'other'
+        ? data.category
+        : undefined,
     subject: String(data.subject || ''),
     details: String(data.details || ''),
+    attachmentKind:
+      data.attachmentKind === 'image' || data.attachmentKind === 'file'
+        ? data.attachmentKind
+        : 'none',
+    attachmentName: typeof data.attachmentName === 'string' ? data.attachmentName : undefined,
+    attachmentDataUrl:
+      typeof data.attachmentDataUrl === 'string' ? data.attachmentDataUrl : undefined,
     status:
       data.status === 'reviewed' || data.status === 'resolved'
         ? data.status
@@ -984,8 +1144,14 @@ export async function createFeedbackEntry(
   user: User,
   input: {
     type: FeedbackType;
+    category?: FeedbackCategory;
     subject: string;
     details: string;
+    attachment?: {
+      kind: 'image' | 'file';
+      name: string;
+      dataUrl: string;
+    } | null;
   }
 ): Promise<string> {
   const safeId = toSafeId(`fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
@@ -993,7 +1159,7 @@ export async function createFeedbackEntry(
   try {
     const userName = (user.displayName || user.email?.split('@')[0] || 'طالب').slice(0, 120);
     const userEmail = (user.email || '').slice(0, 200);
-    await setDoc(doc(db, 'feedbackEntries', safeId), {
+    const payload: Record<string, unknown> = {
       ownerId: user.uid,
       userName,
       userEmail,
@@ -1004,7 +1170,18 @@ export async function createFeedbackEntry(
       adminNote: '',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (input.category) {
+      payload.category = input.category;
+    }
+    if (input.attachment) {
+      payload.attachmentKind = input.attachment.kind;
+      payload.attachmentName = input.attachment.name.slice(0, 160);
+      payload.attachmentDataUrl = input.attachment.dataUrl.slice(0, 520000);
+    } else {
+      payload.attachmentKind = 'none';
+    }
+    await setDoc(doc(db, 'feedbackEntries', safeId), payload);
     return safeId;
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);

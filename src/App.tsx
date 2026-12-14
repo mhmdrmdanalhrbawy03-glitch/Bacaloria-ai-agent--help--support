@@ -56,12 +56,14 @@ import {
   signInWithGooglePopup,
   signOutUser,
   subscribeAllFeedbackEntriesAdmin,
+  subscribeAllPlatformRatingsAdmin,
   subscribeAllSupportThreadsAdmin,
   subscribeAllSupportTicketsAdmin,
   subscribeAllUsersAdmin,
-  subscribePlatformRatings,
+  subscribeApprovedPlatformRatings,
   subscribeUserConversations,
   subscribeUserFeedbackEntries,
+  subscribeUserPlatformRating,
   subscribeUserSupportThread,
   subscribeUserSupportTickets,
   syncUserProfile,
@@ -91,8 +93,7 @@ import {
   AdminDashboardPage,
   FaqFullPage,
   FeaturesFullPage,
-  FeedbackFullPage,
-  RatingsFullPage,
+  FeedbackAndRatingsPage,
   SupportFullPage,
 } from './components/WorkspacePages';
 import {
@@ -283,6 +284,8 @@ export default function App() {
   const [adminSupportThreads, setAdminSupportThreads] = useState<SupportThreadItem[]>([]);
   const [adminUsers, setAdminUsers] = useState<UserProfileSummary[]>([]);
   const [platformRatings, setPlatformRatings] = useState<PlatformRatingItem[]>([]);
+  const [userOwnRating, setUserOwnRating] = useState<PlatformRatingItem | null>(null);
+  const [adminRatings, setAdminRatings] = useState<PlatformRatingItem[]>([]);
   const [userFeedbackEntries, setUserFeedbackEntries] = useState<FeedbackEntryItem[]>([]);
   const [adminFeedbackEntries, setAdminFeedbackEntries] = useState<FeedbackEntryItem[]>([]);
   const [showQuickConvsMenu, setShowQuickConvsMenu] = useState(false);
@@ -387,10 +390,12 @@ export default function App() {
         setConversations([]);
         setUserTickets([]);
         setUserSupportThread(null);
+        setUserOwnRating(null);
         setUserFeedbackEntries([]);
         setAdminTickets([]);
         setAdminSupportThreads([]);
         setAdminUsers([]);
+        setAdminRatings([]);
         setAdminFeedbackEntries([]);
       }
     });
@@ -398,7 +403,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const unsub = subscribePlatformRatings(
+    const unsub = subscribeApprovedPlatformRatings(
       (list) => setPlatformRatings(list),
       (err) => console.error(err)
     );
@@ -441,6 +446,11 @@ export default function App() {
       (thread) => setUserSupportThread(thread),
       (err) => console.error(err)
     );
+    const unsubUserRating = subscribeUserPlatformRating(
+      user.uid,
+      (rating) => setUserOwnRating(rating),
+      (err) => console.error(err)
+    );
     const unsubFeedback = subscribeUserFeedbackEntries(
       user.uid,
       (list) => setUserFeedbackEntries(list),
@@ -449,6 +459,7 @@ export default function App() {
     return () => {
       unsubTickets();
       unsubThread();
+      unsubUserRating();
       unsubFeedback();
     };
   }, [authReady, user]);
@@ -467,6 +478,10 @@ export default function App() {
       (list) => setAdminUsers(list),
       (err) => console.error(err)
     );
+    const unsubRatings = subscribeAllPlatformRatingsAdmin(
+      (list) => setAdminRatings(list),
+      (err) => console.error(err)
+    );
     const unsubFeedback = subscribeAllFeedbackEntriesAdmin(
       (list) => setAdminFeedbackEntries(list),
       (err) => console.error(err)
@@ -475,6 +490,7 @@ export default function App() {
       unsubTickets();
       unsubThreads();
       unsubUsers();
+      unsubRatings();
       unsubFeedback();
     };
   }, [authReady, user]);
@@ -987,7 +1003,8 @@ export default function App() {
   const hasAdminAlert = Boolean(
     isAdmin &&
       (adminSupportThreads.some((t) => t.unreadByAdmin) ||
-        adminFeedbackEntries.some((f) => f.status === 'new'))
+        adminFeedbackEntries.some((f) => f.status === 'new') ||
+        adminRatings.some((r) => r.status === 'pending'))
   );
   const hasNotificationAlert = hasSupportAlert || hasAdminAlert;
 
@@ -1032,19 +1049,19 @@ export default function App() {
         </div>
       )}
 
-      {/* Cosmic Royal Top Header Bar matching Mockup */}
-      <header className="sticky top-0 z-30 shrink-0 bg-gradient-to-l from-[#100938] via-[#1B1254] to-[#241670] text-white border-b border-white/10 shadow-md">
-        <div className="max-w-[1440px] mx-auto h-16 px-3 sm:px-6 flex items-center justify-between gap-3">
+      {/* Cosmic Royal Top Header Bar — Safe & Full Icons on All Viewports */}
+      <header className="sticky top-0 z-30 shrink-0 w-full max-w-full bg-gradient-to-l from-[#100938] via-[#1B1254] to-[#241670] text-white border-b border-white/10 shadow-md">
+        <div className="max-w-[1440px] w-full min-w-0 mx-auto h-[60px] sm:h-16 px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] flex items-center justify-between gap-1.5 sm:gap-3">
           {/* Zone 1: 3-Bar Sidebar Drawer Toggle + Cosmic Brand Mark */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
-              className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors"
+              className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors"
               aria-label="قائمة المحادثات والأقسام"
               title="عرض أو إخفاء قائمة المحادثات"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
             </button>
 
             <button
@@ -1053,26 +1070,26 @@ export default function App() {
                 setActiveTab('home');
                 setOpenHeaderMenu(null);
               }}
-              className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 sm:gap-2.5 min-w-0"
             >
-              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#6B46F6] to-[#38BDF8] text-white flex items-center justify-center shadow-[0_0_16px_rgba(91,46,255,0.45)]">
-                <Sparkles className="w-5 h-5" />
+              <span className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-xl bg-gradient-to-br from-[#6B46F6] to-[#38BDF8] text-white flex items-center justify-center shadow-[0_0_16px_rgba(91,46,255,0.45)]">
+                <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
               </span>
-              <div className="text-right leading-tight">
-                <span className="text-base sm:text-lg font-extrabold tracking-tight text-white block">
+              <div className="text-right leading-tight min-w-0">
+                <span className="text-sm sm:text-lg font-extrabold tracking-tight text-white block truncate">
                   مُعِين AI
                 </span>
-                <span className="hidden sm:block text-[10px] text-indigo-200/80 font-medium">
+                <span className="hidden sm:block text-[10px] text-indigo-200/80 font-medium truncate">
                   مساعدك الذكي المجاني
                 </span>
               </div>
             </button>
           </div>
 
-          {/* Zone 2: Mockup Cosmic Navigation & Interactive Dropdowns (Desktop & Large Tablets) */}
+          {/* Zone 2: Mockup Cosmic Navigation & Interactive Dropdowns (Desktop & Tablets >= 1024px) */}
           <nav
             ref={headerMenusRef}
-            className="hidden lg:flex items-center gap-2.5 text-sm font-semibold"
+            className="hidden lg:flex items-center gap-1.5 xl:gap-2.5 text-xs xl:text-sm font-semibold min-w-0"
             aria-label="التنقل الرئيسي"
           >
             <button
@@ -1082,7 +1099,7 @@ export default function App() {
                 setMode('baccalaureate');
                 setOpenHeaderMenu(null);
               }}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full transition-all whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 xl:gap-2 px-3 xl:px-4 py-1.5 xl:py-2 rounded-full transition-all whitespace-nowrap shrink-0 ${
                 activeTab === 'home'
                   ? 'bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] text-white shadow-[0_0_18px_rgba(126,82,255,0.55)] border border-white/20'
                   : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
@@ -1095,13 +1112,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigateFromHeader('support')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full transition-all whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 xl:gap-2 px-2.5 xl:px-3.5 py-1.5 xl:py-2 rounded-full transition-all whitespace-nowrap shrink-0 ${
                 activeTab === 'support'
                   ? 'bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] text-white shadow-[0_0_18px_rgba(126,82,255,0.55)] border border-white/20'
                   : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Headphones className="w-4 h-4 text-sky-300" />
+              <Headphones className="w-4 h-4 text-sky-300 shrink-0" />
               <span>الدعم الفني</span>
               {hasSupportAlert && <span className="w-2 h-2 rounded-full bg-rose-500" />}
             </button>
@@ -1111,13 +1128,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setOpenHeaderMenu((m) => (m === 'tools' ? null : 'tools'))}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-2.5 xl:px-3.5 py-1.5 xl:py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
                   openHeaderMenu === 'tools' || activeTab === 'features' || activeTab === 'files' || activeTab === 'settings'
                     ? 'bg-white/15 text-white'
                     : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                <LayoutGrid className="w-4 h-4 text-sky-300" />
+                <LayoutGrid className="w-4 h-4 text-sky-300 shrink-0" />
                 <span>الأدوات</span>
                 <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openHeaderMenu === 'tools' ? 'rotate-180' : ''}`} />
               </button>
@@ -1165,13 +1182,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setOpenHeaderMenu((m) => (m === 'articles' ? null : 'articles'))}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-2.5 xl:px-3.5 py-1.5 xl:py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
                   openHeaderMenu === 'articles' || activeTab === 'faq' || activeTab === 'docs'
                     ? 'bg-white/15 text-white'
                     : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                <BookOpen className="w-4 h-4 text-indigo-300" />
+                <BookOpen className="w-4 h-4 text-indigo-300 shrink-0" />
                 <span>المقالات والأسئلة</span>
                 <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openHeaderMenu === 'articles' ? 'rotate-180' : ''}`} />
               </button>
@@ -1217,7 +1234,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setOpenHeaderMenu((m) => (m === 'more' ? null : 'more'))}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-2.5 xl:px-3.5 py-1.5 xl:py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
                   openHeaderMenu === 'more' ||
                   activeTab === 'ratings' ||
                   activeTab === 'feedback' ||
@@ -1291,62 +1308,68 @@ export default function App() {
           </nav>
 
           {/* Zone 3: Wired Notification Bell + Dark-Glass Theme & Account Capsule */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setOpenHeaderMenu(null);
                 setActiveTab(hasAdminAlert ? 'admin' : 'support');
               }}
-              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors"
+              className="relative w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors"
               aria-label={hasNotificationAlert ? 'لديك إشعار جديد في الدعم الفني' : 'إشعارات الدعم الفني'}
-              title={hasNotificationAlert ? 'لديك رسالة أو رد جديد في الدعم الفني' : 'الدعم الفني المباشر'}
+              title={hasNotificationAlert ? 'لديك إشعار أو رد جديد' : 'الدعم الفني المباشر'}
             >
-              <Bell className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+              <Bell className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
               {hasNotificationAlert && (
-                <span className="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#1B1254]" />
+                <span className="absolute top-1 right-1 sm:top-1.5 sm:right-2 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-rose-500 ring-2 ring-[#1B1254]" />
               )}
             </button>
 
-            <div className="flex items-center gap-1 p-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-xs">
+            <div className="flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-xs shrink-0">
               <button
                 type="button"
                 onClick={() => setDarkMode((v) => !v)}
-                className="w-8 h-8 rounded-full hover:bg-white/15 text-amber-300 flex items-center justify-center transition-colors"
+                className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full hover:bg-white/15 text-amber-300 flex items-center justify-center transition-colors"
                 aria-label={darkMode ? 'الوضع الفاتح' : 'الوضع الداكن'}
                 title={darkMode ? 'الوضع الفاتح' : 'الوضع الداكن'}
               >
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4 text-indigo-100" />}
+                {darkMode ? (
+                  <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-100 shrink-0" />
+                )}
               </button>
 
               {user ? (
                 <button
                   type="button"
                   onClick={() => setActiveTab(isAdmin ? 'admin' : 'settings')}
-                  className="inline-flex items-center gap-2 pl-3 pr-1 py-1 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] hover:brightness-110 text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 sm:gap-2 pl-2.5 sm:pl-3 pr-1 py-0.5 sm:py-1 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] hover:brightness-110 text-white text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap shrink-0"
                 >
                   {user.photoURL ? (
                     <img
                       src={user.photoURL}
                       alt={user.displayName || 'حسابي'}
                       referrerPolicy="no-referrer"
-                      className="w-6 h-6 rounded-full object-cover"
+                      className="w-6 h-6 rounded-full object-cover shrink-0"
                     />
                   ) : (
-                    <span className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center">
-                      <UserIcon className="w-3.5 h-3.5" />
+                    <span className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                      <UserIcon className="w-3.5 h-3.5 shrink-0" />
                     </span>
                   )}
-                  <span>{isAdmin ? 'الإدارة' : 'حسابي'}</span>
+                  <span className="max-w-[4.5rem] sm:max-w-none truncate">
+                    {isAdmin ? 'الإدارة' : 'حسابي'}
+                  </span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handleSignIn}
                   disabled={isSigningIn}
-                  className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] hover:brightness-110 text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0 disabled:opacity-60"
+                  className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] hover:brightness-110 text-white text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap shrink-0 disabled:opacity-60"
                 >
-                  <LogIn className="w-3.5 h-3.5" />
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
                   <span>{isSigningIn ? 'دخول...' : 'حسابي'}</span>
                 </button>
               )}
@@ -1355,7 +1378,7 @@ export default function App() {
         </div>
 
         {/* Mobile & Tablet Single-Row Quick Navigation Bar (< 1024px) */}
-        <div className="lg:hidden border-t border-white/10 bg-[#150D42]/95 px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
+        <div className="lg:hidden border-t border-white/10 bg-[#150D42]/95 px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
           {(
             [
               { id: 'home', label: 'الرئيسية' },
@@ -1419,18 +1442,13 @@ export default function App() {
                 }}
                 onOpenPicker={openPickerWithAccept}
               />
-            ) : activeTab === 'ratings' ? (
-              <RatingsFullPage
+            ) : activeTab === 'ratings' || activeTab === 'feedback' ? (
+              <FeedbackAndRatingsPage
                 user={user}
                 isSigningIn={isSigningIn}
                 onSignIn={handleSignIn}
                 ratings={platformRatings}
-              />
-            ) : activeTab === 'feedback' ? (
-              <FeedbackFullPage
-                user={user}
-                isSigningIn={isSigningIn}
-                onSignIn={handleSignIn}
+                userRating={userOwnRating}
                 entries={userFeedbackEntries}
               />
             ) : activeTab === 'faq' ? (
@@ -1455,7 +1473,7 @@ export default function App() {
                 tickets={adminTickets}
                 users={adminUsers}
                 feedbackEntries={adminFeedbackEntries}
-                platformRatings={platformRatings}
+                platformRatings={adminRatings}
               />
             ) : activeTab === 'files' ? (
               <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-6 space-y-6">
