@@ -139,7 +139,7 @@ const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string; samplePrompt: 
   {
     id: 'arabic',
     label: 'اللغة العربية',
-    samplePrompt: 'اشرح الفرق بين الاستعارة المكنية والتصريحية مع أمثلة إعرابية وبلاغية دقيقة.',
+    samplePrompt: 'أعرب الجملة التالية إعراباً تاماً: (إنَّ العلمَ طريقُه واضحٌ)، وحدّد نوع الصورة البيانية في: (ابتسم الأملُ في وجوهنا).',
   },
   {
     id: 'languages',
@@ -149,7 +149,7 @@ const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string; samplePrompt: 
   {
     id: 'history',
     label: 'التاريخ والجغرافيا',
-    samplePrompt: 'لخّص أهم أسباب ونتائج الحرب العالمية الثانية وتأثيرها على حركات التحرر بأسلوب منظم.',
+    samplePrompt: 'رتّب الأحداث التاريخية التالية من الأقدم إلى الأحدث مع ذكر السنة الدقيقة لكل حدث ونتيجته: معاهدة فرساي، أزمة الصواريخ الكوبية، مؤتمر يالطا، مؤتمر باندونغ.',
   },
   {
     id: 'cs',
@@ -1223,7 +1223,18 @@ export default function App() {
                     className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
                   >
                     <BookOpen className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
-                    <span>العربية والإنجليزية والقواعد</span>
+                    <span>العربية (نحو، صرف، بلاغة، عروض)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubject('history');
+                      navigateFromHeader('home');
+                    }}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <GraduationCap className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                    <span>التاريخ وترتيب الأحداث الزمني</span>
                   </button>
                 </div>
               )}
