@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Brain,
   Check,
@@ -6,6 +6,7 @@ import {
   FileText,
   Film,
   Globe,
+  GraduationCap,
   Lightbulb,
   ListChecks,
   Loader2,
@@ -30,13 +31,34 @@ interface MessageBubbleProps {
 function cleanForSpeechChunks(rawText: string): string[] {
   const normalized = rawText
     .replace(/```[\s\S]*?```/g, ' تم إرفاق كود برمجي. ')
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1 على $2')
-    .replace(/\\int[^a-zA-Z\u0600-\u06FF]*/g, ' تكامل ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\\text\{([^{}]+)\}/g, '$1')
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, ' $1 على $2 ')
     .replace(/\\sqrt\{([^{}]+)\}/g, ' الجذر التربيعي لـ $1 ')
+    .replace(/\\int[^a-zA-Z\u0600-\u06FF]*/g, ' تكامل ')
+    .replace(/\\sum[^a-zA-Z\u0600-\u06FF]*/g, ' مجموع ')
+    .replace(/\\Delta/g, ' دلتا ')
+    .replace(/\\pi/g, ' باي ')
+    .replace(/\\alpha/g, ' ألفا ')
+    .replace(/\\beta/g, ' بيتا ')
+    .replace(/\\gamma/g, ' جاما ')
+    .replace(/\\theta/g, ' ثيتا ')
+    .replace(/\\neq/g, ' لا يساوي ')
+    .replace(/\\leq?/g, ' أصغر من أو يساوي ')
+    .replace(/\\geq?/g, ' أكبر من أو يساوي ')
+    .replace(/\\approx/g, ' يساوي تقريباً ')
+    .replace(/\\pm/g, ' زائد أو ناقص ')
+    .replace(/\\times|×/g, ' ضرب ')
+    .replace(/\\div|÷/g, ' قسمة ')
+    .replace(/\\(?:to|rightarrow)|→|←/g, ' يؤدي إلى ')
+    .replace(/\^2\b/g, ' تربيع ')
+    .replace(/\^3\b/g, ' تكعيب ')
+    .replace(/\^\{([^{}]+)\}/g, ' أس $1 ')
+    .replace(/=/g, ' يساوي ')
     .replace(/[$#*`>_~|\\{}]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 1800);
+    .slice(0, 2000);
 
   if (!normalized) return [];
   if (normalized.length <= 260) return [normalized];
@@ -48,7 +70,7 @@ function cleanForSpeechChunks(rawText: string): string[] {
   for (const part of parts) {
     const piece = part.trim();
     if (!piece) continue;
-    const maxLen = chunks.length === 0 ? 220 : 340;
+    const maxLen = chunks.length === 0 ? 220 : 360;
     if (current && current.length + piece.length + 1 > maxLen) {
       chunks.push(current.trim());
       current = piece;
@@ -83,6 +105,22 @@ function splitBilingualSegments(text: string): Array<{ text: string; isArabic: b
   return segments;
 }
 
+async function resolveSpeechVoices(synth: SpeechSynthesis): Promise<SpeechSynthesisVoice[]> {
+  const immediate = synth.getVoices();
+  if (immediate.length > 0) return immediate;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      synth.removeEventListener('voiceschanged', finish);
+      resolve(synth.getVoices());
+    };
+    synth.addEventListener('voiceschanged', finish);
+    window.setTimeout(finish, 260);
+  });
+}
+
 export function MessageBubble({
   message,
   userPhotoUrl,
@@ -97,8 +135,31 @@ export function MessageBubble({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsSessionRef = useRef<number>(0);
+  const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const speechRateRef = useRef<number>(1);
+  const browserPlayingRef = useRef<boolean>(false);
 
   const isUser = message.role === 'user';
+
+  useEffect(() => {
+    speechRateRef.current = speechRate;
+  }, [speechRate]);
+
+  useEffect(() => {
+    return () => {
+      ttsSessionRef.current += 1;
+      ttsAbortRef.current?.abort();
+      browserPlayingRef.current = false;
+      activeUtteranceRef.current = null;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
+  }, []);
 
   const handleCopy = async () => {
     try {
@@ -114,6 +175,8 @@ export function MessageBubble({
     ttsSessionRef.current += 1;
     ttsAbortRef.current?.abort();
     ttsAbortRef.current = null;
+    browserPlayingRef.current = false;
+    activeUtteranceRef.current = null;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -139,41 +202,49 @@ export function MessageBubble({
     return data.audioDataUrl as string;
   };
 
-  const speakWithBrowserInstant = (chunks: string[], sessionId: number, rate: number): Promise<boolean> => {
+  const speakWithBrowserInstant = async (chunks: string[], sessionId: number): Promise<boolean> => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return false;
+    }
+    const synth = window.speechSynthesis;
+    const voices = await resolveSpeechVoices(synth);
+    if (ttsSessionRef.current !== sessionId) return true;
+
+    const arVoice =
+      voices.find((v) => v.lang.toLowerCase().startsWith('ar-eg')) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith('ar-sa')) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith('ar')) ||
+      null;
+    const enVoice =
+      voices.find((v) => v.lang.toLowerCase().startsWith('en-us')) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith('en-gb')) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith('en')) ||
+      null;
+
+    // Require an installed Arabic voice when message is primarily Arabic so we prefer high-quality Cloud TTS when browser lacks Arabic voices
+    const queue = chunks.flatMap((chunk) => splitBilingualSegments(chunk));
+    if (queue.length === 0) return false;
+    const hasArabicSegment = queue.some((s) => s.isArabic);
+    if (hasArabicSegment && !arVoice && voices.length > 0) {
+      return false;
+    }
+
     return new Promise((resolve) => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        resolve(false);
-        return;
-      }
-      const synth = window.speechSynthesis;
-      const voices = synth.getVoices();
-      const arVoice =
-        voices.find((v) => v.lang.toLowerCase().startsWith('ar-eg')) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('ar-sa')) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('ar')) ||
-        null;
-      const enVoice =
-        voices.find((v) => v.lang.toLowerCase().startsWith('en-us')) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('en-gb')) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('en')) ||
-        null;
-
-      const queue = chunks.flatMap((chunk) => splitBilingualSegments(chunk));
-      if (queue.length === 0) {
-        resolve(false);
-        return;
-      }
-
       synth.cancel();
       let idx = 0;
       let startedOnce = false;
+      browserPlayingRef.current = true;
 
       const speakNext = () => {
         if (ttsSessionRef.current !== sessionId) {
+          browserPlayingRef.current = false;
+          activeUtteranceRef.current = null;
           resolve(true);
           return;
         }
         if (idx >= queue.length) {
+          browserPlayingRef.current = false;
+          activeUtteranceRef.current = null;
           setTtsState('idle');
           resolve(true);
           return;
@@ -181,8 +252,9 @@ export function MessageBubble({
 
         const seg = queue[idx];
         const utt = new SpeechSynthesisUtterance(seg.text);
+        activeUtteranceRef.current = utt;
         utt.lang = seg.isArabic ? 'ar-EG' : 'en-US';
-        utt.rate = rate;
+        utt.rate = speechRateRef.current;
         if (seg.isArabic && arVoice) utt.voice = arVoice;
         if (!seg.isArabic && enVoice) utt.voice = enVoice;
 
@@ -190,10 +262,12 @@ export function MessageBubble({
         if (!startedOnce) {
           safetyTimer = window.setTimeout(() => {
             if (!startedOnce && ttsSessionRef.current === sessionId) {
+              browserPlayingRef.current = false;
+              activeUtteranceRef.current = null;
               synth.cancel();
               resolve(false);
             }
-          }, 950);
+          }, 900);
         }
 
         utt.onstart = () => {
@@ -213,6 +287,8 @@ export function MessageBubble({
         utt.onerror = () => {
           if (safetyTimer) window.clearTimeout(safetyTimer);
           if (!startedOnce) {
+            browserPlayingRef.current = false;
+            activeUtteranceRef.current = null;
             resolve(false);
           } else {
             idx += 1;
@@ -233,9 +309,15 @@ export function MessageBubble({
 
   const handleCycleSpeechRate = () => {
     const next = speechRate === 1 ? 1.2 : speechRate === 1.2 ? 0.85 : 1;
+    speechRateRef.current = next;
     setSpeechRate(next);
     if (audioRef.current) {
       audioRef.current.playbackRate = next;
+    } else if (browserPlayingRef.current && ttsState === 'playing') {
+      stopTtsPlayback();
+      window.setTimeout(() => {
+        void handleSpeak();
+      }, 60);
     }
   };
 
@@ -252,7 +334,7 @@ export function MessageBubble({
     setTtsError(null);
     setTtsState('playing');
 
-    const instantPlayed = await speakWithBrowserInstant(chunks, sessionId, speechRate);
+    const instantPlayed = await speakWithBrowserInstant(chunks, sessionId);
     if (instantPlayed || ttsSessionRef.current !== sessionId) {
       return;
     }
@@ -278,7 +360,7 @@ export function MessageBubble({
 
         await new Promise<void>((resolve, reject) => {
           const audio = new Audio(audioDataUrl);
-          audio.playbackRate = speechRate;
+          audio.playbackRate = speechRateRef.current;
           audioRef.current = audio;
           audio.onended = () => resolve();
           audio.onerror = () => reject(new Error('تعذر تشغيل المقطع الصوتي.'));
@@ -545,6 +627,14 @@ export function MessageBubble({
             >
               <Repeat className="w-3.5 h-3.5" />
               <span>تمرين مشابه</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onQuickFollowUp('اختبرني بسؤال قصير (اختيار من متعدد) على نفس الفكرة، وضع مفتاح الإجابة في آخر الرد فقط.')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800/90 border border-indigo-100 dark:border-slate-700 hover:border-[#5028E0] text-slate-700 dark:text-slate-300 hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors whitespace-nowrap"
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              <span>اختبرني</span>
             </button>
             <button
               type="button"

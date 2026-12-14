@@ -71,6 +71,19 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
       message: 'النموذج المطلوب غير متاح حالياً. جرب اختيار نموذج آخر من القائمة.',
     };
   }
+  if (
+    raw.includes('503') ||
+    raw.includes('UNAVAILABLE') ||
+    raw.includes('high demand') ||
+    raw.includes('overloaded') ||
+    raw.includes('DEADLINE_EXCEEDED')
+  ) {
+    return {
+      status: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'الخدمة تشهد ضغطاً مؤقتاً الآن؛ تم تسجيل طلبك ويمكنك إعادة المحاولة بعد ثوانٍ قليلة.',
+    };
+  }
   return {
     status: 500,
     code: 'INTERNAL_ERROR',
@@ -230,6 +243,7 @@ function buildSystemInstruction(params: {
 - العلوم الطبيعية: الالتزام بالمنهجية العلمية (التحليل ← التفسير ← الاستنتاج) بدقة المصطلحات.
 - الفلسفة والجغرافيا: طرح الإشكالية، ضبط المصطلحات والمفاهيم، وموازنة الحجج بموضوعية.
 - البرمجة وعلوم الحاسوب: كود نظيف ومُعلّق وخالٍ من الأخطاء، مع شرح الفكرة وتحليل التعقيد الزمني.
+- الأسئلة التدريبية والاختبارات: عند طلب سؤال تدريبي أو "اختبرني"، اعرض السؤال والخيارات بوضوح أولاً، ثم ضع **مفتاح الإجابة والتحقق** في نهاية الرد فقط بعد سطر تمهيدي قصير حتى لا يرى الطالب الحل قبل التفكير.
 - الأسئلة المتعددة أو أوراق الامتحان: إذا احتوى السؤال أو الصورة أو الملف على عدة أجزاء أو تمارين (1، 2، 3... أو أ، ب، ج...)، أجب عن **جميع الأسئلة والأجزاء بالترتيب** دون تجاهل أو اختصار أي فرع.`;
 
   const coreReadingRules = `منهجية الحقيقة العلمية والسرعة والتنظيم (إلزامي 100%):
@@ -418,6 +432,13 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       parts: currentParts,
     });
 
+    // Combine current message + recent 2 turns so short follow-ups ("تبسيط", "تمرين مشابه", "اختبرني") keep domain accuracy locked
+    const recentHistorySample = history
+      .slice(-2)
+      .map((m) => (typeof m?.text === 'string' ? m.text.slice(0, 600) : ''))
+      .join(' ');
+    const contextualText = `${currentMessage} ${recentHistorySample}`;
+
     const hasAttachments = attachments.length > 0;
     const hasAudioAttachment = attachments.some((a) =>
       String(a?.mimeType || '').toLowerCase().startsWith('audio/')
@@ -426,26 +447,26 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       subject === 'math' ||
       subject === 'physics' ||
       /[=+\-*/^√∫∑|<>]|معادلة|احسب|أوجد|برهن|أثبت|تكامل|تفاضل|مشتق|نهاية|دالة|متتالية|احتمال|أعداد مركبة|لوغاريتم|مثلث|زاوية|جذر|فيزياء|رياضيات|ميكانيك|نيوتن|تسارع|سرعة|طاقة|نابض|احتكاك|ثقل|رد فعل|كهرباء|مكثف|وشيعة|مقاومة|تيار|جهد|نواة|إشعاع|موجة|عزم|ضغط|كثافة|ln\(|sin\(|cos\(|tan\(|lim/i.test(
-        currentMessage
+        contextualText
       );
     const isArabicTopic =
       subject === 'arabic' ||
       /إعراب|أعرب|إعراباً|بلاغة|استعارة|تشبيه|كناية|مجاز|طباق|مقابلة|جناس|سجع|تورية|مبتدأ|خبر|فاعل|مفعول|مضاف|توكيد|نعت|بدل|عطف|تمييز|حال|منادى|نداء|استثناء|كان وأخواتها|إن وأخواتها|ممنوع من الصرف|أفعال خمسة|أسماء خمسة|اسم فاعل|اسم مفعول|صيغة مبالغة|اسم تفضيل|مصدر|صرف|ميزان صرفي|إعلال|إبدال|عروض|تقطيع|بحر الطويل|بحر الكامل|بحر البسيط|بحر الوافر|بحر الرمل|بحر المتقارب|قافية|شعر|قصيدة|نحو|تشكيل|همزة الوصل|همزة القطع|همزة متوسطة|همزة متطرفة|ألف لينة|تاء مربوطة|عدد ومعدود|تمييز العدد|أدب|بناء فكري|بناء لغوي/.test(
-        currentMessage
+        contextualText
       );
     const isHistoryTopic =
       subject === 'history' ||
       /تاريخ|تاريخي|تاريخية|رتب|ترتيب|تسلسل|الأحداث|زمنياً|من الأقدم|من الأحدث|قبل أم بعد|معركة|غزوة|فتح|فتوحات|ثورة|ثورات|حرب|حروب|معاهدة|اتفاقية|مؤتمر|هدنة|عهد|خلافة|دولة|إمبراطورية|سلطنة|مملكة|حملة|استعمار|استقلال|احتلال|انتداب|حماية|حركة تحرر|ثورة التحرير|حرب باردة|نكبة|نكسة|أندلس|عباسي|أموي|عثماني|مملوكي|أيوبية|فاطمية|صفوية|صليبي|مغول|فرعوني|سومري|بابلي|أشوري|فينيقي|رومان|بيزنطة|هجرة|ميلادي|هجري|قرن|سنة \d|عام \d|تأسيس|سقوط|وفاة|أسباب|نتائج|جغرافيا/i.test(
-        currentMessage
+        contextualText
       );
     const isLanguageTopic =
       subject === 'languages' ||
       /grammar|tense|essay|paragraph|translate|traduire|present|past|future|english|french|إنجليزي|انجليزي|فرنسي|ترجم|ترجمة|قواعد الإنجليزية|أزمنة/.test(
-        currentMessage
+        contextualText
       );
     const isRecitationOrAudio =
       hasAudioAttachment ||
-      /تسميع|سمّع|حفظ|مراجعة صوتية|اختبر حفظي|نطق|قراءة/.test(currentMessage);
+      /تسميع|سمّع|حفظ|مراجعة صوتية|اختبر حفظي|نطق|قراءة/.test(contextualText);
 
     const systemInstruction = buildSystemInstruction({
       mode,
@@ -463,7 +484,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
     const isStudentCheckingAnswer =
       answerStyle === 'grade' ||
       /هل إجابتي|صح ولا|صحيح أم|أليس|أظن أن|حلّي|حلي|اختر|اختيار|رتب|ترتيب|تسلسل|زمنياً|تقطيع|عروض|أعرب|إعراب/.test(
-        currentMessage
+        contextualText
       );
 
     const isTechnicalPrompt =
@@ -472,7 +493,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       isArabicTopic ||
       isHistoryTopic ||
       isStudentCheckingAnswer ||
-      /تركيز|كتلة|مول|معايرة|كود|برمج|صحح/.test(currentMessage);
+      /تركيز|كتلة|مول|معايرة|كود|برمج|صحح/.test(contextualText);
 
     // Fast + 100% Accurate Routing:
     // Empirical tests showed gemini-3.5-flash-lite with ThinkingLevel.MEDIUM streams in ~3s
@@ -556,6 +577,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
     for (let i = 0; i < uniqueCandidates.length; i += 1) {
       const candidate = uniqueCandidates[i];
       activeModel = candidate.model;
+      let candidateStreamed = false;
       try {
         let stream;
         const thinkingLevel = buildThinkingLevel(candidate.model);
@@ -588,6 +610,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         for await (const chunk of stream) {
           if (chunk.text) {
             streamedAnyChunk = true;
+            candidateStreamed = true;
             sendEvent({ type: 'chunk', text: chunk.text });
           }
           const chunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
@@ -605,8 +628,15 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         break;
       } catch (err) {
         lastErr = err;
-        if (streamedAnyChunk || !isRetryable(err) || i === uniqueCandidates.length - 1) {
+        const canRetryAnother = isRetryable(err) && i < uniqueCandidates.length - 1;
+        if (!canRetryAnother) {
           throw err;
+        }
+        if (candidateStreamed || streamedAnyChunk) {
+          // Reset partial stream cleanly before fallback candidate restarts from scratch
+          sourceUrls.clear();
+          streamedAnyChunk = false;
+          sendEvent({ type: 'reset' });
         }
       }
     }
@@ -695,21 +725,49 @@ export async function handleTranscribe(body: { audioBase64?: string; mimeType?: 
   }
 }
 
+export function normalizeTextForSpeech(rawText: string, maxLen = 650): string {
+  return rawText
+    .replace(/```[\s\S]*?```/g, ' تم إرفاق كود برمجي. ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\\text\{([^{}]+)\}/g, '$1')
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, ' $1 على $2 ')
+    .replace(/\\sqrt\{([^{}]+)\}/g, ' الجذر التربيعي لـ $1 ')
+    .replace(/\\int[^a-zA-Z\u0600-\u06FF]*/g, ' تكامل ')
+    .replace(/\\sum[^a-zA-Z\u0600-\u06FF]*/g, ' مجموع ')
+    .replace(/\\Delta/g, ' دلتا ')
+    .replace(/\\pi/g, ' باي ')
+    .replace(/\\alpha/g, ' ألفا ')
+    .replace(/\\beta/g, ' بيتا ')
+    .replace(/\\gamma/g, ' جاما ')
+    .replace(/\\theta/g, ' ثيتا ')
+    .replace(/\\neq/g, ' لا يساوي ')
+    .replace(/\\leq?/g, ' أصغر من أو يساوي ')
+    .replace(/\\geq?/g, ' أكبر من أو يساوي ')
+    .replace(/\\approx/g, ' يساوي تقريباً ')
+    .replace(/\\pm/g, ' زائد أو ناقص ')
+    .replace(/\\times|×/g, ' ضرب ')
+    .replace(/\\div|÷/g, ' قسمة ')
+    .replace(/\\(?:to|rightarrow)|→|←/g, ' يؤدي إلى ')
+    .replace(/\^2\b/g, ' تربيع ')
+    .replace(/\^3\b/g, ' تكعيب ')
+    .replace(/\^\{([^{}]+)\}/g, ' أس $1 ')
+    .replace(/=/g, ' يساوي ')
+    .replace(/[$#*`>_~|\\{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
 export async function handleTts(body: { text?: string; voiceName?: string }) {
   const rawText = typeof body.text === 'string' ? body.text.trim() : '';
   if (!rawText) {
     return { status: 400, payload: { error: 'النص مطلوب لتحويله إلى صوت.' } };
   }
 
-  const cleanText = rawText
-    .replace(/```[\s\S]*?```/g, ' تم إرفاق كود برمجي. ')
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1 على $2')
-    .replace(/\\int[^a-zA-Z\u0600-\u06FF]*/g, ' تكامل ')
-    .replace(/\\sqrt\{([^{}]+)\}/g, ' الجذر التربيعي لـ $1 ')
-    .replace(/[$#*`>_~|\\{}]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 500);
+  const cleanText = normalizeTextForSpeech(rawText, 650);
+  if (!cleanText) {
+    return { status: 400, payload: { error: 'لا يوجد نص صالح للقراءة الصوتية.' } };
+  }
 
   const allowedVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
   const voiceName = typeof body.voiceName === 'string' && allowedVoices.has(body.voiceName)
@@ -718,32 +776,46 @@ export async function handleTts(body: { text?: string; voiceName?: string }) {
 
   try {
     const ttsAi = getTtsClient();
-    const response = await ttsAi.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [
+    let response;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        response = await ttsAi.models.generateContent({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
             {
-              text: cleanText,
-              speechMetadata: {
-                style: 'Clear, articulate, warm tutor voice',
-              },
+              role: 'user',
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: {
+                    style: 'Clear, articulate, warm tutor voice',
+                  },
+                },
+              ],
             },
           ],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName },
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
+            },
           },
-        },
-      },
-    });
+        });
+        break;
+      } catch (innerErr) {
+        const msg = innerErr instanceof Error ? innerErr.message : String(innerErr);
+        const transient = msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('DEADLINE_EXCEEDED');
+        if (attempt === 0 && transient) {
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        throw innerErr;
+      }
+    }
 
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    const base64Audio = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!base64Audio) {
       return { status: 500, payload: { error: 'تعذر توليد الصوت حالياً.' } };
     }

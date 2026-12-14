@@ -396,6 +396,10 @@ export function SupportFullPage({
           src="/src/assets/images/hero_ai_tutor_banner_1797190838475.jpg"
           alt="الدعم الفني المباشر"
           referrerPolicy="no-referrer"
+          decoding="async"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
           className="absolute inset-0 w-full h-full object-cover object-left opacity-25 sm:opacity-70 md:opacity-85 pointer-events-none select-none"
         />
         <div
@@ -965,6 +969,10 @@ export function FeedbackAndRatingsPage({
           src="/src/assets/images/hero_ai_tutor_banner_1797190838475.jpg"
           alt="اقتراحاتك تهمنا وتقييم تجربتك"
           referrerPolicy="no-referrer"
+          decoding="async"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
           className="absolute inset-0 w-full h-full object-cover object-left opacity-25 sm:opacity-65 md:opacity-80 pointer-events-none select-none"
         />
         <div
@@ -1699,6 +1707,7 @@ export function AdminDashboardPage({
   const [adminSection, setAdminSection] = useState<'chats' | 'users' | 'feedback' | 'ratings' | 'legacy'>('chats');
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState('');
+  const [feedbackSearch, setFeedbackSearch] = useState('');
   const [feedbackFilter, setFeedbackFilter] = useState<'all' | FeedbackType>('all');
   const [ratingFilter, setRatingFilter] = useState<'all' | PlatformRatingStatus>('pending');
   const [ratingNoteDrafts, setRatingNoteDrafts] = useState<Record<string, string>>({});
@@ -1769,10 +1778,17 @@ export function AdminDashboardPage({
       ? (approvedRatings.reduce((acc, r) => acc + r.rating, 0) / approvedRatings.length).toFixed(1)
       : '5.0';
 
-  const filteredFeedback =
-    feedbackFilter === 'all'
-      ? feedbackEntries
-      : feedbackEntries.filter((f) => f.type === feedbackFilter);
+  const filteredFeedback = feedbackEntries.filter((f) => {
+    if (feedbackFilter !== 'all' && f.type !== feedbackFilter) return false;
+    const q = feedbackSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      f.userName.toLowerCase().includes(q) ||
+      f.userEmail.toLowerCase().includes(q) ||
+      f.subject.toLowerCase().includes(q) ||
+      f.details.toLowerCase().includes(q)
+    );
+  });
 
   const filteredAdminRatings =
     ratingFilter === 'all'
@@ -2148,12 +2164,27 @@ export function AdminDashboardPage({
                         </span>
                       </div>
 
-                      <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                        <span>التسجيل: {joinedDate}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>آخر ظهور: {lastActive}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{ADMIN_MODEL_LABELS[u.preferredModel] || u.preferredModel}</span>
+                      <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span>التسجيل: {joinedDate}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>آخر ظهور: {lastActive}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{ADMIN_MODEL_LABELS[u.preferredModel] || u.preferredModel}</span>
+                        </div>
+                        {supportThreads.some((t) => t.id === u.uid) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedThreadId(u.uid);
+                              setAdminSection('chats');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EEF0FF] dark:bg-indigo-950/70 text-[#5028E0] dark:text-indigo-300 font-bold hover:brightness-95 transition-all"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>فتح الدعم</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2164,27 +2195,40 @@ export function AdminDashboardPage({
         </div>
       ) : adminSection === 'feedback' ? (
         <div className="flex-1 overflow-y-auto space-y-4">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {(
-              [
-                { id: 'all', label: 'الكل' },
-                { id: 'suggestion', label: 'الاقتراحات' },
-                { id: 'complaint', label: 'الشكاوي' },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFeedbackFilter(f.id)}
-                className={`px-3 py-1.5 rounded-lg border transition-colors ${
-                  feedbackFilter === f.id
-                    ? 'bg-[#5028E0] border-[#5028E0] text-white font-semibold'
-                    : 'border-indigo-100 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { id: 'all', label: 'الكل' },
+                  { id: 'suggestion', label: 'الاقتراحات' },
+                  { id: 'complaint', label: 'الشكاوي' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFeedbackFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-lg border transition-colors ${
+                    feedbackFilter === f.id
+                      ? 'bg-[#5028E0] border-[#5028E0] text-white font-semibold'
+                      : 'border-indigo-100 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={feedbackSearch}
+                onChange={(e) => setFeedbackSearch(e.target.value)}
+                placeholder="بحث بالاسم أو العنوان أو التفاصيل..."
+                className="w-full pr-8 pl-3 py-1.5 text-xs rounded-xl bg-[#FAFBFD] dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+            </div>
           </div>
 
           {filteredFeedback.length === 0 ? (

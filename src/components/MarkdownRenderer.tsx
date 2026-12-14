@@ -60,6 +60,7 @@ function normalizeMathDelimiters(raw: string): string {
       return seg
         .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `\n$$\n${String(inner).trim()}\n$$\n`)
         .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner) => `$${String(inner).trim()}$`)
+        .replace(/\\begin\{align\*?\}([\s\S]*?)\\end\{align\*?\}/g, (_m, inner) => `\n$$\n\\begin{aligned}${String(inner).trim()}\\end{aligned}\n$$\n`)
         .replace(/\$\$([\s\S]*?)\$\$/g, (_m, inner) => `\n$$\n${String(inner).trim()}\n$$\n`)
         .replace(/\$\s+([^$\n]*?[=+\-*/^\\_{}][^$\n]*?)\s+\$/g, (_m, inner) => `$${String(inner).trim()}$`);
     })

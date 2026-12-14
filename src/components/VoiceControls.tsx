@@ -31,11 +31,23 @@ export function VoiceControls({
   const chunksRef = useRef<BlobPart[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
+  const isMountedRef = useRef(true);
+  const pendingPreviewUrlRef = useRef<string | null>(null);
+
+  const revokePendingUrlIfUnused = () => {
+    if (pendingPreviewUrlRef.current) {
+      URL.revokeObjectURL(pendingPreviewUrlRef.current);
+      pendingPreviewUrlRef.current = null;
+    }
+  };
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (timerRef.current) window.clearInterval(timerRef.current);
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      revokePendingUrlIfUnused();
     };
   }, []);
 
@@ -47,6 +59,10 @@ export function VoiceControls({
 
   const startRecording = async () => {
     if (disabled || recording) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      onError('متصفحك لا يدعم التسجيل الصوتي المباشر.');
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
@@ -70,9 +86,31 @@ export function VoiceControls({
         const blob = new Blob(chunksRef.current, { type: cleanMime });
         stream.getTracks().forEach((t) => t.stop());
 
+        if (!isMountedRef.current) return;
+
+        if (blob.size < 250) {
+          onError('لم يتم التقاط صوت كافٍ. تحدث بوضوح ثم أوقف التسجيل.');
+          return;
+        }
+        if (blob.size > 2.8 * 1024 * 1024) {
+          onError('التسجيل الصوتي طويل جداً. يرجى تقسيمه لمقاطع أقصر.');
+          return;
+        }
+
+        revokePendingUrlIfUnused();
         const previewUrl = URL.createObjectURL(blob);
+        pendingPreviewUrlRef.current = previewUrl;
+
         const reader = new FileReader();
+        reader.onerror = () => {
+          revokePendingUrlIfUnused();
+          if (isMountedRef.current) onError('تعذر قراءة التسجيل الصوتي.');
+        };
         reader.onloadend = () => {
+          if (!isMountedRef.current) {
+            revokePendingUrlIfUnused();
+            return;
+          }
           const result = String(reader.result || '');
           const base64 = result.includes(',') ? result.split(',')[1] : '';
           if (base64) {
@@ -82,17 +120,25 @@ export function VoiceControls({
               previewUrl,
               sizeBytes: blob.size,
             });
+          } else {
+            revokePendingUrlIfUnused();
           }
         };
         reader.readAsDataURL(blob);
       };
 
+      revokePendingUrlIfUnused();
       recorder.start();
       setRecording(true);
       setElapsedSec(0);
       setRecordedAudio(null);
       timerRef.current = window.setInterval(() => {
-        setElapsedSec((prev) => prev + 1);
+        setElapsedSec((prev) => {
+          if (prev >= 119) {
+            stopRecording();
+          }
+          return prev + 1;
+        });
       }, 1000);
     } catch {
       onError('تعذر الوصول إلى الميكروفون. يرجى السماح بإذن الصوت في المتصفح.');
@@ -111,6 +157,8 @@ export function VoiceControls({
 
   const buildAttachmentFromRecorded = (): LocalAttachment | null => {
     if (!recordedAudio) return null;
+    // Hand ownership of previewUrl to the message attachment so it isn't revoked
+    pendingPreviewUrlRef.current = null;
     return {
       id: `voice_${Date.now()}`,
       name: `رسالة_صوتية_${formatTimer(elapsedSec).replace(':', '-')}.webm`,
@@ -136,6 +184,11 @@ export function VoiceControls({
     setRecordedAudio(null);
   };
 
+  const handleDiscardRecorded = () => {
+    revokePendingUrlIfUnused();
+    setRecordedAudio(null);
+  };
+
   const handleTranscribeToInput = async () => {
     if (!recordedAudio) return;
     setTranscribing(true);
@@ -154,7 +207,10 @@ export function VoiceControls({
       }
       if (data.text) {
         onInsertTranscript(data.text);
+      } else {
+        onError('لم يتم التعرّف على كلام واضح في التسجيل.');
       }
+      revokePendingUrlIfUnused();
       setRecordedAudio(null);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'تعذر تفريغ التسجيل الصوتي.');
@@ -166,6 +222,7 @@ export function VoiceControls({
   if (recording) {
     return (
       <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70">
+        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" aria-hidden="true" />
         <span className="text-xs font-mono font-semibold text-rose-700 dark:text-rose-300 tabular-nums">
           {formatTimer(elapsedSec)}
         </span>
@@ -183,7 +240,13 @@ export function VoiceControls({
 
   if (recordedAudio) {
     return (
-      <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800">
+      <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800">
+        <audio
+          controls
+          src={recordedAudio.previewUrl}
+          className="h-7 max-w-[160px] sm:max-w-[190px]"
+          aria-label="معاينة التسجيل الصوتي"
+        />
         {onSendRecitation && (
           <button
             type="button"
@@ -222,8 +285,9 @@ export function VoiceControls({
         </button>
         <button
           type="button"
-          onClick={() => setRecordedAudio(null)}
-          className="px-2 py-1 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+          onClick={handleDiscardRecorded}
+          disabled={transcribing}
+          className="px-2 py-1 text-xs text-slate-500 hover:text-rose-600 dark:hover:text-rose-400"
         >
           إلغاء
         </button>
@@ -236,8 +300,8 @@ export function VoiceControls({
       type="button"
       onClick={startRecording}
       disabled={disabled}
-      title="تسجيل رسالة صوتية"
-      aria-label="تسجيل رسالة صوتية"
+      title="تسجيل رسالة صوتية أو تسميع"
+      aria-label="تسجيل رسالة صوتية أو تسميع"
       className="p-2.5 rounded-xl text-slate-500 hover:text-[#5028E0] dark:text-slate-400 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
     >
       <Mic className="w-5 h-5" />

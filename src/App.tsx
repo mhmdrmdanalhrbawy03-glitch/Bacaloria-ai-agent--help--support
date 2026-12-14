@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
 } from 'react';
@@ -16,6 +17,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Code2,
+  Download,
   FileText,
   Film,
   Globe,
@@ -35,6 +37,8 @@ import {
   Mic,
   Moon,
   Paperclip,
+  Pause,
+  Play,
   Plus,
   RotateCcw,
   Send,
@@ -44,6 +48,7 @@ import {
   Square,
   Star,
   Sun,
+  Timer,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -318,6 +323,11 @@ export default function App() {
   });
   const [showAuthGateModal, setShowAuthGateModal] = useState(false);
 
+  // Study Focus Timer (Pomodoro 25/5) for Baccalaureate Portal
+  const [focusMode, setFocusMode] = useState<'study' | 'break'>('study');
+  const [focusSecondsLeft, setFocusSecondsLeft] = useState(25 * 60);
+  const [focusRunning, setFocusRunning] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -329,7 +339,16 @@ export default function App() {
 
   const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
   const isGuestLimitReached =
-    !user && (guestMessageCount >= 1 || messages.some((m) => m.role === 'user' && !m.isStreaming));
+    !user &&
+    (guestMessageCount >= 1 ||
+      messages.some(
+        (m) =>
+          m.role === 'assistant' &&
+          !m.isStreaming &&
+          m.content.trim().length > 0 &&
+          !m.content.startsWith('تعذر إتمام الطلب:') &&
+          m.content !== 'تم إيقاف التوليد.'
+      ));
 
   useEffect(() => {
     const root = document.documentElement;
@@ -375,6 +394,42 @@ export default function App() {
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
   }, [inputText]);
+
+  useEffect(() => {
+    if (!focusRunning) return;
+    const id = window.setInterval(() => {
+      setFocusSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setFocusRunning(false);
+          try {
+            const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+            if (AudioCtx) {
+              const ctx = new AudioCtx();
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(660, ctx.currentTime);
+              osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.18);
+              gain.gain.setValueAtTime(0.14, ctx.currentTime);
+              gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.55);
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start();
+              osc.stop(ctx.currentTime + 0.56);
+              window.setTimeout(() => void ctx.close(), 700);
+            }
+          } catch {
+            // Ignore audio context restriction
+          }
+          const nextMode = focusMode === 'study' ? 'break' : 'study';
+          setFocusMode(nextMode);
+          return nextMode === 'study' ? 25 * 60 : 5 * 60;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [focusRunning, focusMode]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
@@ -813,54 +868,74 @@ export default function App() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let rafId: number | null = null;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+      const scheduleChunkFlush = () => {
+        if (rafId !== null) return;
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId ? { ...m, content: accumulated } : m
+            )
+          );
+        });
+      };
 
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed.startsWith('data:')) continue;
-          const jsonStr = trimmed.slice(5).trim();
-          if (!jsonStr) continue;
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
 
-          try {
-            const event = JSON.parse(jsonStr) as {
-              type: string;
-              text?: string;
-              message?: string;
-              model?: string;
-              sources?: string[];
-            };
-            if (event.type === 'chunk' && event.text) {
-              accumulated += event.text;
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId ? { ...m, content: accumulated } : m
-                )
-              );
-            } else if (event.type === 'done') {
-              if (event.model) usedModel = event.model;
-              if (Array.isArray(event.sources)) {
-                finalSources = event.sources.map((s) => {
-                  const sep = s.lastIndexOf(' | ');
-                  return sep > 0
-                    ? { title: s.slice(0, sep), uri: s.slice(sep + 3) }
-                    : { title: s, uri: s };
-                });
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const jsonStr = trimmed.slice(5).trim();
+            if (!jsonStr) continue;
+
+            try {
+              const event = JSON.parse(jsonStr) as {
+                type: string;
+                text?: string;
+                message?: string;
+                model?: string;
+                sources?: string[];
+              };
+              if (event.type === 'chunk' && event.text) {
+                accumulated += event.text;
+                scheduleChunkFlush();
+              } else if (event.type === 'reset') {
+                accumulated = '';
+                finalSources = [];
+                scheduleChunkFlush();
+              } else if (event.type === 'done') {
+                if (event.model) usedModel = event.model;
+                if (Array.isArray(event.sources)) {
+                  finalSources = event.sources.map((s) => {
+                    const sep = s.lastIndexOf(' | ');
+                    return sep > 0
+                      ? { title: s.slice(0, sep), uri: s.slice(sep + 3) }
+                      : { title: s, uri: s };
+                  });
+                }
+              } else if (event.type === 'error') {
+                throw new Error(event.message || 'حدث خطأ أثناء التوليد.');
               }
-            } else if (event.type === 'error') {
-              throw new Error(event.message || 'حدث خطأ أثناء التوليد.');
-            }
-          } catch (parseErr) {
-            if (parseErr instanceof Error && !parseErr.message.includes('JSON')) {
-              throw parseErr;
+            } catch (parseErr) {
+              if (parseErr instanceof Error && !parseErr.message.includes('JSON')) {
+                throw parseErr;
+              }
             }
           }
+        }
+      } finally {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
         }
       }
 
@@ -972,6 +1047,87 @@ export default function App() {
       e.preventDefault();
       void handleSend();
     }
+  };
+
+  const handleComposerPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const pastedImages: File[] = [];
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const f = item.getAsFile();
+        if (f) pastedImages.push(f);
+      }
+    }
+    if (pastedImages.length > 0) {
+      e.preventDefault();
+      void readFilesIntoAttachments(pastedImages);
+    }
+  };
+
+  const handleExportLessonHtml = () => {
+    if (messages.length === 0) return;
+    const esc = (s: string) =>
+      s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const title = esc(
+      messages.find((m) => m.role === 'user')?.content.slice(0, 80) || 'ملخص الدرس — مُعِين AI'
+    );
+    const bodyCards = messages
+      .filter((m) => m.content.trim().length > 0)
+      .map((m) => {
+        const isUser = m.role === 'user';
+        return `<article style="margin:14px 0;padding:14px 18px;border-radius:14px;border:1px solid ${
+          isUser ? '#c7d2fe' : '#e2e8f0'
+        };background:${isUser ? '#eef2ff' : '#ffffff'};">
+          <div style="font-weight:700;font-size:13px;color:${
+            isUser ? '#4338ca' : '#0f172a'
+          };margin-bottom:6px;">${isUser ? 'سؤال الطالب' : 'إجابة مُعِين AI'}</div>
+          <div style="white-space:pre-wrap;line-height:1.85;font-size:15px;color:#1e293b;">${esc(
+            m.content
+          )}</div>
+        </article>`;
+      })
+      .join('');
+
+    const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <title>${title}</title>
+  <style>
+    body{font-family:Tahoma,Arial,sans-serif;background:#f8fafc;color:#0f172a;margin:0;padding:28px;}
+    .wrap{max-width:860px;margin:0 auto;background:#fff;padding:26px;border-radius:18px;border:1px solid #e2e8f0;}
+    h1{font-size:20px;color:#312e81;margin:0 0 6px;}
+    .meta{font-size:12px;color:#64748b;margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid #e2e8f0;}
+    footer{margin-top:24px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12px;color:#475569;text-align:center;}
+    @media print{body{background:#fff;padding:0;}.wrap{border:none;}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>${title}</h1>
+    <div class="meta">منصة مُعِين AI التعليمية المجانية · ${new Date().toLocaleDateString('ar-EG')}</div>
+    ${bodyCards}
+    <footer>تم التصدير من منصة مُعِين AI — تصميم وتطوير :- محمد رمضان الحرباوي</footer>
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `moeen-lesson-${Date.now()}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const openPickerWithAccept = (acceptFilter: string) => {
@@ -1567,13 +1723,62 @@ export default function App() {
               </div>
             ) : activeTab === 'docs' ? (
               <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-6 space-y-5">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                    دليل مواد البكالوريا والحل النموذجي
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    اختر المادة لفتح محادثة متخصصة بالمنهجية الرسمية والتحقق الكامل من الإجابات.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-100 dark:border-slate-800 pb-4">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                      دليل مواد البكالوريا والحل النموذجي
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      اختر المادة لفتح محادثة متخصصة بالمنهجية الرسمية، أو استخدم مؤقت المذاكرة لتنظيم جلسات التركيز.
+                    </p>
+                  </div>
+
+                  {/* Compact Pomodoro Study Timer */}
+                  <div className="flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-[#F4F5FF] dark:bg-slate-900 border border-indigo-200 dark:border-slate-700">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#5028E0] dark:text-indigo-300">
+                      <Timer className="w-4 h-4" />
+                      <span>{focusMode === 'study' ? 'جلسة مذاكرة' : 'استراحة'}</span>
+                    </div>
+                    <span
+                      className="text-base font-extrabold text-slate-900 dark:text-white tabular-nums px-2"
+                      dir="ltr"
+                    >
+                      {String(Math.floor(focusSecondsLeft / 60)).padStart(2, '0')}:
+                      {String(focusSecondsLeft % 60).padStart(2, '0')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setFocusRunning((r) => !r)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#5028E0] hover:bg-[#4320C7] text-white text-[11px] font-bold transition-colors"
+                    >
+                      {focusRunning ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                      <span>{focusRunning ? 'إيقاف' : 'ابدأ'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFocusRunning(false);
+                        setFocusSecondsLeft(focusMode === 'study' ? 25 * 60 : 5 * 60);
+                      }}
+                      className="p-1.5 rounded-lg border border-indigo-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#5028E0]"
+                      title="إعادة ضبط المؤقت"
+                      aria-label="إعادة ضبط المؤقت"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = focusMode === 'study' ? 'break' : 'study';
+                        setFocusRunning(false);
+                        setFocusMode(next);
+                        setFocusSecondsLeft(next === 'study' ? 25 * 60 : 5 * 60);
+                      }}
+                      className="px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-indigo-100 dark:hover:bg-slate-800"
+                    >
+                      {focusMode === 'study' ? 'تبديل للاستراحة (5د)' : 'تبديل للمذاكرة (25د)'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1704,6 +1909,11 @@ export default function App() {
                       src={HERO_IMAGE_URL}
                       alt="مساعد الذكاء الاصطناعي"
                       referrerPolicy="no-referrer"
+                      decoding="async"
+                      fetchPriority="high"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
                       className="absolute inset-0 w-full h-full object-cover object-left opacity-30 sm:opacity-75 md:opacity-90 pointer-events-none select-none"
                     />
                     <div
@@ -1925,7 +2135,19 @@ export default function App() {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {messages.length > 0 && !isSending && (
+                        <button
+                          type="button"
+                          onClick={handleExportLessonHtml}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#5028E0] hover:text-[#5028E0] transition-colors whitespace-nowrap font-semibold shadow-2xs"
+                          title="حفظ وتحميل ملخص المحادثة كملف للطباعة أو المراجعة"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>حفظ الدرس</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => setDeepThinking((v) => !v)}
@@ -2120,7 +2342,7 @@ export default function App() {
                             )}
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                             <button
                               type="button"
                               onClick={() => {
@@ -2176,6 +2398,22 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => {
+                                setSubject('history');
+                                void handleSend(SUBJECT_OPTIONS[8].samplePrompt);
+                              }}
+                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
+                            >
+                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
+                                التاريخ وترتيب الأحداث
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                                {SUBJECT_OPTIONS[8].samplePrompt}
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
                                 setSubject('languages');
                                 void handleSend(
                                   'اشرح الفرق بين Present Perfect و Past Simple في الإنجليزية مع 4 أمثلة مترجمة.'
@@ -2188,6 +2426,22 @@ export default function App() {
                               </div>
                               <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
                                 اشرح الفرق بين Present Perfect و Past Simple مع أمثلة مترجمة.
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSubject('chemistry');
+                                void handleSend(SUBJECT_OPTIONS[3].samplePrompt);
+                              }}
+                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
+                            >
+                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
+                                مسائل الكيمياء والـ pH
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                                {SUBJECT_OPTIONS[3].samplePrompt}
                               </p>
                             </button>
                           </div>
@@ -2347,12 +2601,13 @@ export default function App() {
                           value={inputText}
                           onChange={(e) => setInputText(e.target.value)}
                           onKeyDown={handleKeyDown}
+                          onPaste={handleComposerPaste}
                           placeholder={
                             isGuestLimitReached
                               ? 'سجّل الدخول بحساب Google لإرسال رسالة جديدة...'
                               : answerStyle === 'grade'
-                                ? 'اكتب إجابتك أو ارفع صورة حلك لمراجعته وتصحيحه...'
-                                : 'اكتب سؤالك هنا، أو أرفق صورة / فيديو / PDF / فويس...'
+                                ? 'اكتب إجابتك أو الصق/ارفع صورة حلك لمراجعته وتصحيحه...'
+                                : 'اكتب سؤالك هنا، أو الصق صورة (Ctrl+V) أو أرفق ملفاً / فويس...'
                           }
                           className="flex-1 resize-none bg-transparent py-2.5 px-1 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-36 overflow-y-auto"
                         />

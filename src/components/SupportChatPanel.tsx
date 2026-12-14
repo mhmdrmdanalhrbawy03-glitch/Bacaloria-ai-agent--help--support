@@ -324,12 +324,8 @@ export function SupportChatPanel({
     }
   };
 
-  const handleFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const attachRawFile = async (file: File) => {
     setErrorMsg(null);
-
     try {
       if (file.type.startsWith('image/')) {
         const compressed = await compressImageForSupport(file);
@@ -367,6 +363,25 @@ export function SupportChatPanel({
     }
   };
 
+  const handleFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await attachRawFile(file);
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((item) => item.type.startsWith('image/'));
+    if (imgItem) {
+      const file = imgItem.getAsFile();
+      if (file) {
+        e.preventDefault();
+        void attachRawFile(file);
+      }
+    }
+  };
+
   const startVoiceRecord = async () => {
     if (recording || sending) return;
     setErrorMsg(null);
@@ -395,6 +410,10 @@ export function SupportChatPanel({
         const blob = new Blob(chunksRef.current, { type: cleanMime });
         stream.getTracks().forEach((t) => t.stop());
 
+        if (blob.size < 250) {
+          setErrorMsg('التسجيل قصير جداً، حاول التحدث لفترة أطول قليلاً.');
+          return;
+        }
         if (blob.size > MAX_SUPPORT_FILE_BYTES) {
           setErrorMsg('التسجيل الصوتي طويل جداً. يرجى تسجيل رسالة أقصر (أقل من 90 ثانية).');
           return;
@@ -808,6 +827,29 @@ export function SupportChatPanel({
           </div>
         )}
 
+        {viewerRole === 'admin' && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {[
+              'أهلاً بك! تم استلام رسالتك وجارٍ المتابعة معك فوراً.',
+              'تم حل المشكلة! جرّب تحديث الصفحة وإخبارنا بالنتيجة.',
+              'من فضلك أرسل لقطة شاشة أو وصفاً أوضح للمشكلة لنساعدك سريعاً.',
+            ].map((tpl, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  setText(tpl);
+                  void triggerTypingSignal(tpl);
+                  textareaRef.current?.focus();
+                }}
+                className="px-2.5 py-1 rounded-full bg-[#F4F6FD] dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-indigo-200/80 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors"
+              >
+                {tpl.slice(0, 36)}...
+              </button>
+            ))}
+          </div>
+        )}
+
         {errorMsg && (
           <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
             <span>{errorMsg}</span>
@@ -894,11 +936,14 @@ export function SupportChatPanel({
               onChange={(e) => {
                 const val = e.target.value;
                 setText(val);
+                e.currentTarget.style.height = 'auto';
+                e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 112)}px`;
                 void triggerTypingSignal(val);
               }}
+              onPaste={handlePaste}
               onBlur={() => stopTypingSignal()}
               onKeyDown={handleKeyDown}
-              placeholder="اكتب رسالتك هنا ..."
+              placeholder="اكتب رسالتك أو الصق صورة هنا ..."
               className="flex-1 resize-none bg-transparent py-2 px-2 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-28 overflow-y-auto"
             />
 
