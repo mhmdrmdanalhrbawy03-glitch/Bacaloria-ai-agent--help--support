@@ -20,6 +20,7 @@ import {
   Film,
   Globe,
   GraduationCap,
+  Headphones,
   HelpCircle,
   Home,
   Image as ImageIcon,
@@ -991,7 +992,7 @@ export default function App() {
   const hasNotificationAlert = hasSupportAlert || hasAdminAlert;
 
   const isActiveChat = activeTab === 'home' && messages.length > 0;
-  const isDesktopFullHeightTab = activeTab === 'support' || activeTab === 'admin';
+  const isDesktopFullHeightTab = activeTab === 'admin';
   const shellHeightClass = isActiveChat
     ? 'h-[100dvh] overflow-hidden'
     : isDesktopFullHeightTab
@@ -1089,6 +1090,20 @@ export default function App() {
             >
               <Home className="w-4 h-4" />
               <span>الرئيسية</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateFromHeader('support')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full transition-all whitespace-nowrap shrink-0 ${
+                activeTab === 'support'
+                  ? 'bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] text-white shadow-[0_0_18px_rgba(126,82,255,0.55)] border border-white/20'
+                  : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Headphones className="w-4 h-4 text-sky-300" />
+              <span>الدعم الفني</span>
+              {hasSupportAlert && <span className="w-2 h-2 rounded-full bg-rose-500" />}
             </button>
 
             {/* Dropdown 1: الأدوات */}
@@ -1431,6 +1446,7 @@ export default function App() {
                 supportThread={userSupportThread}
                 tickets={userTickets}
                 onOpenAdmin={isAdmin ? () => setActiveTab('admin') : undefined}
+                onGoToFeedback={() => setActiveTab('feedback')}
               />
             ) : activeTab === 'admin' ? (
               <AdminDashboardPage

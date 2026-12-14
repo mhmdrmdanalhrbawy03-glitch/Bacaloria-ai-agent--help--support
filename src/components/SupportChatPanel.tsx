@@ -7,16 +7,22 @@ import {
 } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  CheckCheck,
   Download,
   FileText,
+  Headphones,
+  HelpCircle,
   Image as ImageIcon,
   Loader2,
   Mic,
+  MoreHorizontal,
   Paperclip,
   Send,
   ShieldCheck,
+  Smile,
   Square,
   User as UserIcon,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
@@ -29,15 +35,27 @@ import type {
   SupportChatMessageItem,
 } from '../types/chat';
 
+export interface SupportQuickPrompt {
+  label: string;
+  promptText: string;
+  focusOnly?: boolean;
+  icon?: 'upload' | 'feature' | 'account' | 'other';
+}
+
 interface SupportChatPanelProps {
   threadId: string;
   currentUser: User;
   viewerRole: 'user' | 'admin';
   headerTitle: string;
   headerSubtitle?: string;
+  onlineLabel?: string;
   hasUnreadForViewer?: boolean;
   emptyStateText: string;
+  quickPrompts?: SupportQuickPrompt[];
+  containerClassName?: string;
 }
+
+const SUPPORT_EMOJIS = ['😊', '👋', '🙏', '👍', '✅', '❤️', '📚', '💡'];
 
 const MAX_SUPPORT_FILE_BYTES = 350 * 1024; // ~470KB data URL limit inside 520K rules bound
 
@@ -103,8 +121,11 @@ export function SupportChatPanel({
   viewerRole,
   headerTitle,
   headerSubtitle,
+  onlineLabel,
   hasUnreadForViewer,
   emptyStateText,
+  quickPrompts,
+  containerClassName,
 }: SupportChatPanelProps) {
   const [messages, setMessages] = useState<SupportChatMessageItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -113,6 +134,7 @@ export function SupportChatPanel({
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [zoomedImg, setZoomedImg] = useState<{ src: string; alt: string } | null>(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
 
   // Voice recording state
   const [recording, setRecording] = useState(false);
@@ -123,6 +145,8 @@ export function SupportChatPanel({
   const timerRef = useRef<number | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const emojiMenuRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -152,11 +176,18 @@ export function SupportChatPanel({
   }, [messages.length]);
 
   useEffect(() => {
+    const handleClickOutside = (ev: MouseEvent) => {
+      if (showEmojiPicker && emojiMenuRef.current && !emojiMenuRef.current.contains(ev.target as Node)) {
+        setShowEmojiPicker(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
     return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
       if (timerRef.current) window.clearInterval(timerRef.current);
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
+  }, [showEmojiPicker]);
 
   const handleFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -324,7 +355,11 @@ export function SupportChatPanel({
   };
 
   return (
-    <div className="flex flex-col h-full min-h-[460px] bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-xs">
+    <div
+      className={`flex flex-col bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-sm ${
+        containerClassName || 'h-full min-h-[460px]'
+      }`}
+    >
       <input
         ref={fileInputRef}
         type="file"
@@ -334,39 +369,47 @@ export function SupportChatPanel({
       />
 
       {/* Chat Header */}
-      <div className="shrink-0 px-4 py-3 bg-[#FAFBFD] dark:bg-[#0E1325] border-b border-indigo-100 dark:border-slate-800 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#5028E0] to-[#744BF7] text-white flex items-center justify-center shrink-0">
+      <div className="shrink-0 px-4 sm:px-5 py-3.5 bg-[#FAFBFD] dark:bg-[#0E1325] border-b border-indigo-100 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="relative w-10 h-10 rounded-full bg-gradient-to-br from-[#5028E0] to-[#3B82F6] text-white flex items-center justify-center shrink-0 shadow-xs">
             {viewerRole === 'user' ? (
-              <ShieldCheck className="w-4 h-4" />
+              <Headphones className="w-5 h-5" />
             ) : (
-              <UserIcon className="w-4 h-4" />
+              <UserIcon className="w-5 h-5" />
             )}
+            <span className="absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0E1325]" />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+            <div className="text-sm sm:text-[15px] font-extrabold text-slate-900 dark:text-white truncate">
               {headerTitle}
             </div>
             {headerSubtitle && (
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
                 {headerSubtitle}
               </div>
             )}
           </div>
         </div>
+
+        {onlineLabel && (
+          <div className="shrink-0 inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>{onlineLabel}</span>
+          </div>
+        )}
       </div>
 
       {/* Messages Stream */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-[#F8F9FE] dark:bg-[#0B1020]">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 bg-[#F7F8FD] dark:bg-[#0B1020]">
         {loading ? (
           <div className="py-16 flex flex-col items-center justify-center gap-2 text-slate-500">
             <Loader2 className="w-5 h-5 animate-spin text-[#5028E0]" />
             <span className="text-xs">جاري تحميل المحادثة...</span>
           </div>
         ) : messages.length === 0 ? (
-          <div className="py-16 text-center max-w-sm mx-auto space-y-2">
-            <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center mx-auto">
-              <Send className="w-5 h-5" />
+          <div className="py-12 text-center max-w-md mx-auto space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-50 to-sky-50 dark:from-indigo-950/70 dark:to-slate-900 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center mx-auto border border-indigo-100 dark:border-indigo-900/50">
+              <Headphones className="w-6 h-6" />
             </div>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               {emptyStateText}
@@ -379,27 +422,51 @@ export function SupportChatPanel({
               hour: '2-digit',
               minute: '2-digit',
             });
+            const isUserBubbleStyle = viewerRole === 'user' && isOwn;
 
             return (
               <div
                 key={msg.id}
-                className={`flex ${isOwn ? 'justify-start' : 'justify-end'}`}
+                className={`flex items-end gap-2 ${isOwn ? 'justify-start' : 'justify-end'}`}
               >
+                {isOwn && (
+                  viewerRole === 'user' && currentUser.photoURL ? (
+                    <img
+                      src={currentUser.photoURL}
+                      alt={currentUser.displayName || 'أنت'}
+                      referrerPolicy="no-referrer"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover shrink-0 border border-indigo-200 dark:border-slate-700"
+                    />
+                  ) : (
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#5028E0] text-white flex items-center justify-center shrink-0">
+                      {viewerRole === 'admin' ? (
+                        <ShieldCheck className="w-4 h-4" />
+                      ) : (
+                        <UserIcon className="w-4 h-4" />
+                      )}
+                    </div>
+                  )
+                )}
+
                 <div
-                  className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-2.5 space-y-2 shadow-2xs ${
-                    isOwn
-                      ? 'bg-[#5028E0] text-white'
-                      : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-indigo-100 dark:border-slate-800'
+                  className={`max-w-[82%] sm:max-w-[72%] rounded-2xl px-4 py-2.5 space-y-2 shadow-2xs ${
+                    isUserBubbleStyle
+                      ? 'bg-gradient-to-l from-[#E5EEFF] to-[#EEF4FF] dark:from-indigo-950/80 dark:to-slate-800 text-slate-900 dark:text-slate-100 border border-sky-200/80 dark:border-indigo-700/60 rounded-br-sm'
+                      : isOwn
+                        ? 'bg-[#5028E0] text-white rounded-br-sm'
+                        : 'bg-gradient-to-l from-[#F4EEFF] to-white dark:from-slate-900 dark:to-slate-900 text-slate-900 dark:text-slate-100 border border-indigo-100 dark:border-slate-800 rounded-bl-sm'
                   }`}
                 >
                   <div
-                    className={`text-[10px] font-semibold flex items-center gap-1.5 ${
-                      isOwn ? 'text-indigo-100' : 'text-[#5028E0] dark:text-indigo-300'
+                    className={`text-[10px] font-bold flex items-center justify-between gap-2 ${
+                      isUserBubbleStyle
+                        ? 'text-[#3D1CC4] dark:text-indigo-300'
+                        : isOwn
+                          ? 'text-indigo-100'
+                          : 'text-[#5028E0] dark:text-indigo-300'
                     }`}
                   >
-                    <span>{msg.senderRole === 'admin' ? 'الإدارة · الدعم الفني' : msg.senderName}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums opacity-85">{timeStr}</span>
+                    <span>{msg.senderRole === 'admin' ? 'فريق الدعم الفني' : msg.senderName}</span>
                   </div>
 
                   {msg.attachmentKind === 'image' && msg.attachmentDataUrl && (
@@ -411,7 +478,7 @@ export function SupportChatPanel({
                           alt: msg.attachmentName || 'صورة مرفقة',
                         })
                       }
-                      className="block rounded-xl overflow-hidden border border-white/20 hover:opacity-95 transition-opacity"
+                      className="block rounded-xl overflow-hidden border border-indigo-200/50 dark:border-white/15 hover:opacity-95 transition-opacity"
                     >
                       <img
                         src={msg.attachmentDataUrl}
@@ -436,9 +503,9 @@ export function SupportChatPanel({
                       href={msg.attachmentDataUrl}
                       download={msg.attachmentName || 'attachment'}
                       className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-xs border transition-colors ${
-                        isOwn
+                        isOwn && !isUserBubbleStyle
                           ? 'bg-white/15 border-white/25 text-white hover:bg-white/25'
-                          : 'bg-[#F4F5FB] dark:bg-slate-800 border-indigo-100 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-[#5028E0]'
+                          : 'bg-white/90 dark:bg-slate-800 border-indigo-100 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-[#5028E0]'
                       }`}
                     >
                       <span className="inline-flex items-center gap-2 min-w-0">
@@ -454,7 +521,36 @@ export function SupportChatPanel({
                       {msg.text}
                     </p>
                   )}
+
+                  <div
+                    className={`flex items-center justify-end gap-1 text-[10px] tabular-nums ${
+                      isUserBubbleStyle
+                        ? 'text-slate-500 dark:text-slate-400'
+                        : isOwn
+                          ? 'text-indigo-100/90'
+                          : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    <span>{timeStr}</span>
+                    <CheckCheck
+                      className={`w-3.5 h-3.5 ${
+                        isOwn && !isUserBubbleStyle
+                          ? 'text-sky-200'
+                          : 'text-[#5028E0] dark:text-sky-400'
+                      }`}
+                    />
+                  </div>
                 </div>
+
+                {!isOwn && (
+                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-[#5028E0] to-[#3B82F6] text-white flex items-center justify-center shrink-0 shadow-2xs">
+                    {msg.senderRole === 'admin' ? (
+                      <Headphones className="w-4 h-4" />
+                    ) : (
+                      <UserIcon className="w-4 h-4" />
+                    )}
+                  </div>
+                )}
               </div>
             );
           })
@@ -462,8 +558,37 @@ export function SupportChatPanel({
         <div ref={endRef} />
       </div>
 
-      {/* Composer */}
-      <div className="shrink-0 p-3 bg-white dark:bg-[#11162A] border-t border-indigo-100 dark:border-slate-800 space-y-2">
+      {/* Composer + Quick Prompt Chips */}
+      <div className="shrink-0 p-3 sm:px-4 sm:py-3.5 bg-white dark:bg-[#11162A] border-t border-indigo-100 dark:border-slate-800 space-y-2.5">
+        {viewerRole === 'user' && quickPrompts && quickPrompts.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {quickPrompts.map((qp) => (
+              <button
+                key={qp.label}
+                type="button"
+                onClick={() => {
+                  if (!qp.focusOnly && qp.promptText) {
+                    setText(qp.promptText);
+                  }
+                  textareaRef.current?.focus();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F4F6FD] dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-indigo-200/80 dark:border-slate-700 hover:border-[#5028E0] text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors shadow-2xs"
+              >
+                {qp.icon === 'upload' ? (
+                  <Download className="w-3.5 h-3.5 text-[#5028E0] dark:text-indigo-300" />
+                ) : qp.icon === 'feature' ? (
+                  <HelpCircle className="w-3.5 h-3.5 text-[#5028E0] dark:text-indigo-300" />
+                ) : qp.icon === 'account' ? (
+                  <UserCheck className="w-3.5 h-3.5 text-[#5028E0] dark:text-indigo-300" />
+                ) : (
+                  <MoreHorizontal className="w-3.5 h-3.5 text-[#5028E0] dark:text-indigo-300" />
+                )}
+                <span>{qp.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {errorMsg && (
           <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
             <span>{errorMsg}</span>
@@ -503,66 +628,99 @@ export function SupportChatPanel({
           </div>
         )}
 
-        <div className="flex items-end gap-1.5 p-1.5 rounded-2xl border border-indigo-200 dark:border-slate-700 bg-[#F9FAFF] dark:bg-slate-900 focus-within:border-[#5028E0] focus-within:ring-2 focus-within:ring-indigo-500/20">
-          <button
-            type="button"
-            disabled={sending || recording}
-            onClick={() => fileInputRef.current?.click()}
-            title="إرفاق صورة أو ملف"
-            aria-label="إرفاق صورة أو ملف"
-            className="p-2 rounded-xl text-slate-500 hover:text-[#5028E0] hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors shrink-0 disabled:opacity-50"
-          >
-            <Paperclip className="w-4 h-4" />
-          </button>
-
-          {recording ? (
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 shrink-0">
-              <span className="text-xs font-mono font-bold text-rose-700 dark:text-rose-300 tabular-nums">
-                {formatTimer(recordSec)}
-              </span>
-              <button
-                type="button"
-                onClick={stopVoiceRecord}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold"
-              >
-                <Square className="w-3 h-3 fill-current" />
-                <span>إيقاف</span>
-              </button>
-            </div>
-          ) : (
+        <div className="flex items-end gap-2">
+          <div className="flex-1 flex items-end gap-1 p-1.5 rounded-full border border-indigo-200 dark:border-slate-700 bg-[#F9FAFF] dark:bg-slate-900 focus-within:border-[#5028E0] focus-within:ring-2 focus-within:ring-indigo-500/20">
             <button
               type="button"
-              disabled={sending}
-              onClick={startVoiceRecord}
-              title="تسجيل فويس وإرساله"
-              aria-label="تسجيل فويس"
-              className="p-2 rounded-xl text-slate-500 hover:text-[#5028E0] hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors shrink-0 disabled:opacity-50"
+              disabled={sending || recording}
+              onClick={() => fileInputRef.current?.click()}
+              title="إرفاق صورة أو ملف"
+              aria-label="إرفاق صورة أو ملف"
+              className="p-2 rounded-full text-slate-500 hover:text-[#5028E0] hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors shrink-0 disabled:opacity-50"
             >
-              <Mic className="w-4 h-4" />
+              <Paperclip className="w-4 h-4" />
             </button>
-          )}
 
-          <textarea
-            rows={1}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="اكتب رسالتك أو أرفق صورة / ملف / فويس..."
-            className="flex-1 resize-none bg-transparent py-2 px-1 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-28 overflow-y-auto"
-          />
+            {recording ? (
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 shrink-0">
+                <span className="text-xs font-mono font-bold text-rose-700 dark:text-rose-300 tabular-nums">
+                  {formatTimer(recordSec)}
+                </span>
+                <button
+                  type="button"
+                  onClick={stopVoiceRecord}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-semibold"
+                >
+                  <Square className="w-3 h-3 fill-current" />
+                  <span>إيقاف</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={sending}
+                onClick={startVoiceRecord}
+                title="تسجيل فويس وإرساله"
+                aria-label="تسجيل فويس"
+                className="p-2 rounded-full text-slate-500 hover:text-[#5028E0] hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors shrink-0 disabled:opacity-50"
+              >
+                <Mic className="w-4 h-4" />
+              </button>
+            )}
+
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="اكتب رسالتك هنا ..."
+              className="flex-1 resize-none bg-transparent py-2 px-2 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-28 overflow-y-auto"
+            />
+
+            <div ref={emojiMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowEmojiPicker((v) => !v)}
+                title="إضافة رمز تعبيري"
+                aria-label="إضافة رمز تعبيري"
+                className="p-2 rounded-full text-slate-500 hover:text-[#5028E0] hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Smile className="w-4 h-4" />
+              </button>
+              {showEmojiPicker && (
+                <div className="absolute left-0 bottom-full mb-2 p-2 rounded-2xl bg-white dark:bg-[#141A33] border border-indigo-200 dark:border-slate-700 shadow-xl flex items-center gap-1 z-30">
+                  {SUPPORT_EMOJIS.map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => {
+                        setText((prev) => `${prev}${em}`);
+                        setShowEmojiPicker(false);
+                        textareaRef.current?.focus();
+                      }}
+                      className="w-8 h-8 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-center text-base transition-transform hover:scale-110"
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
 
           <button
             type="button"
             disabled={sending || recording || (!text.trim() && !pendingAttachment)}
             onClick={() => void handleSend()}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] disabled:from-slate-300 disabled:to-slate-300 dark:disabled:from-slate-800 dark:disabled:to-slate-800 text-white disabled:text-slate-500 text-xs font-semibold transition-all shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#3B82F6] hover:brightness-110 disabled:from-slate-300 disabled:to-slate-300 dark:disabled:from-slate-800 dark:disabled:to-slate-800 text-white disabled:text-slate-500 text-xs sm:text-sm font-bold transition-all shrink-0 shadow-sm"
           >
-            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             <span>إرسال</span>
           </button>
         </div>
 
-        <div className="flex items-center justify-center gap-3 text-[10px] text-slate-400">
+        <div className="flex flex-wrap items-center justify-center gap-3 text-[10px] text-slate-400">
           <span className="inline-flex items-center gap-1">
             <ImageIcon className="w-3 h-3" /> صور مضغوطة تلقائياً
           </span>

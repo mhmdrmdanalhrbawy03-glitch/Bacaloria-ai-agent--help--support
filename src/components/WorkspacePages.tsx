@@ -6,9 +6,11 @@ import {
   Brain,
   CheckCircle2,
   ChevronDown,
+  Clock,
   FileText,
   Film,
   GraduationCap,
+  Headphones,
   HelpCircle,
   Image as ImageIcon,
   Inbox,
@@ -326,6 +328,30 @@ const STATUS_LABELS: Record<SupportTicketStatus, { label: string; cls: string }>
   },
 };
 
+const SUPPORT_QUICK_PROMPTS = [
+  {
+    label: 'مشكلة في التحميل',
+    promptText: 'مرحباً، أواجه مشكلة في تحميل أو رفع الملف...',
+    icon: 'upload' as const,
+  },
+  {
+    label: 'استفسار عن ميزة',
+    promptText: 'مرحباً، لدي استفسار حول إحدى مميزات المنصة...',
+    icon: 'feature' as const,
+  },
+  {
+    label: 'مشكلة في الحساب',
+    promptText: 'مرحباً، أواجه مشكلة متعلقة بالحساب أو تسجيل الدخول...',
+    icon: 'account' as const,
+  },
+  {
+    label: 'أخرى ...',
+    promptText: '',
+    focusOnly: true,
+    icon: 'other' as const,
+  },
+];
+
 export function SupportFullPage({
   user,
   isSigningIn,
@@ -333,6 +359,7 @@ export function SupportFullPage({
   supportThread,
   tickets,
   onOpenAdmin,
+  onGoToFeedback,
 }: {
   user: User | null;
   isSigningIn: boolean;
@@ -340,120 +367,210 @@ export function SupportFullPage({
   supportThread: SupportThreadItem | null;
   tickets: SupportTicketItem[];
   onOpenAdmin?: () => void;
+  onGoToFeedback?: () => void;
 }) {
   const [showLegacyTickets, setShowLegacyTickets] = useState(false);
   const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
 
   return (
-    <div className="flex-1 flex flex-col min-h-[560px] lg:min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 gap-4 overflow-hidden">
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 dark:border-slate-800 pb-4">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5028E0] dark:text-indigo-300">
-            <LifeBuoy className="w-4 h-4" />
-            <span>محادثة الدعم الفني المباشرة</span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-            الدعم والتواصل المباشر
-          </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            تحدث مباشرة مع الإدارة وأرسل الصور والملفات والتسجيلات الصوتية، وسيصلك الرد فورياً في نفس المحادثة.
-          </p>
-        </div>
+    <div className="flex-1 flex flex-col gap-4">
+      {/* Cosmic Technical Support Hero Banner matching Mockup */}
+      <section className="relative shrink-0 rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-l from-[#100938] via-[#211564] to-[#1D2D8F] text-white shadow-lg border border-indigo-900/40">
+        <img
+          src="/src/assets/images/hero_ai_tutor_banner_1797190838475.jpg"
+          alt="الدعم الفني المباشر"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-left opacity-25 sm:opacity-70 md:opacity-85 pointer-events-none select-none"
+        />
+        <div
+          className="absolute inset-0 bg-gradient-to-l from-[#100938]/95 via-[#1F1461]/85 to-[#1B2270]/35 pointer-events-none"
+          aria-hidden="true"
+        />
 
-        <div className="flex flex-wrap items-center gap-2">
-          {tickets.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowLegacyTickets((v) => !v)}
-              className="px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#5028E0]"
-            >
-              {showLegacyTickets ? 'إخفاء الرسائل السابقة' : `الرسائل المؤرشفة (${tickets.length})`}
-            </button>
-          )}
-          {isAdmin && onOpenAdmin && (
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] text-white text-xs font-bold shadow-xs"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>لوحة تحكم الإدارة</span>
-            </button>
-          )}
-        </div>
-      </div>
+        {/* Subtle glowing headset & chat speech SVG accents on the cosmic canvas */}
+        <svg
+          viewBox="0 0 240 120"
+          className="hidden md:block absolute left-8 top-1/2 -translate-y-1/2 w-48 h-24 opacity-80 pointer-events-none select-none"
+          aria-hidden="true"
+        >
+          <rect x="12" y="18" width="76" height="46" rx="14" fill="#5B2EFF" fillOpacity="0.35" stroke="#7DD3FC" strokeOpacity="0.6" strokeWidth="1.5" />
+          <rect x="26" y="32" width="44" height="5" rx="2.5" fill="#E0F2FE" fillOpacity="0.8" />
+          <rect x="26" y="43" width="32" height="5" rx="2.5" fill="#BAE6FD" fillOpacity="0.6" />
+          <circle cx="155" cy="56" r="34" fill="#3B82F6" fillOpacity="0.18" stroke="#60A5FA" strokeOpacity="0.45" strokeWidth="1.5" />
+          <path d="M137 58 C137 38, 173 38, 173 58" fill="none" stroke="#93C5FD" strokeWidth="4.5" strokeLinecap="round" />
+          <rect x="132" y="54" width="9" height="16" rx="4.5" fill="#7C3AED" />
+          <rect x="169" y="54" width="9" height="16" rx="4.5" fill="#7C3AED" />
+        </svg>
 
-      {!user ? (
-        <div className="flex-1 flex items-center justify-center p-4">
-          <div className="p-8 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#F8F9FE] dark:bg-slate-900/70 text-center space-y-4 max-w-md w-full">
-            <LifeBuoy className="w-10 h-10 text-[#5028E0] dark:text-indigo-400 mx-auto" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              سجّل الدخول لبدء محادثة الدعم المباشرة
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              تتيح لك المحادثة المباشرة إرسال استفساراتك مع الصور والملفات والفويس ومتابعة ردود الإدارة لحظياً.
+        <div className="relative z-10 p-5 sm:p-7 md:pl-[34%] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-3">
+              <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#6B46F6] to-[#38BDF8] text-white flex items-center justify-center shadow-[0_0_20px_rgba(56,189,248,0.4)] shrink-0">
+                <Headphones className="w-6 h-6" />
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                الدعم الفني
+              </h1>
+            </div>
+            <p className="text-xs sm:text-sm text-indigo-100/95 leading-relaxed">
+              تواصل معنا مباشرة .. وسنكون سعداء بمساعدتك فوراً بالرسائل والصور والملفات والفويس
             </p>
-            <button
-              type="button"
-              onClick={onSignIn}
-              disabled={isSigningIn}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#5028E0] hover:bg-[#4320C7] text-white text-xs font-semibold transition-colors disabled:opacity-60"
-            >
-              <LogIn className="w-4 h-4" />
-              <span>{isSigningIn ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول بحساب Google'}</span>
-            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {tickets.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowLegacyTickets((v) => !v)}
+                className="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-colors"
+              >
+                {showLegacyTickets ? 'إخفاء المؤرشف' : `الرسائل المؤرشفة (${tickets.length})`}
+              </button>
+            )}
+            {isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-[#3D1CC4] hover:bg-indigo-50 text-xs font-bold shadow-md transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>لوحة تحكم الإدارة</span>
+              </button>
+            )}
           </div>
         </div>
-      ) : (
-        <div className="flex-1 flex flex-col min-h-0 gap-4">
-          <div className="flex-1 min-h-0">
+      </section>
+
+      {/* Two-Column Support Workspace matching Mockup (Chat Main + Quick Info Sidebar) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Main Live Chat Column */}
+        <div className="lg:col-span-8 xl:col-span-9 space-y-4 min-w-0">
+          {!user ? (
+            <div className="bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 p-8 sm:p-12 text-center shadow-sm flex flex-col items-center justify-center gap-4 min-h-[420px]">
+              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#5B2EFF] to-[#3B82F6] text-white flex items-center justify-center shadow-md">
+                <Headphones className="w-7 h-7" />
+              </div>
+              <div className="space-y-1.5 max-w-md">
+                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                  سجّل الدخول لبدء محادثة الدعم المباشرة
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  تتيح لك المحادثة المباشرة التواصل مع فريق الدعم وإرسال الصور والملفات والتسجيلات الصوتية ومتابعة الرد فورياً.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onSignIn}
+                disabled={isSigningIn}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#3B82F6] hover:brightness-110 text-white text-xs sm:text-sm font-bold transition-all shadow-md disabled:opacity-60"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>{isSigningIn ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول بحساب Google'}</span>
+              </button>
+            </div>
+          ) : (
             <SupportChatPanel
               threadId={user.uid}
               currentUser={user}
               viewerRole="user"
-              headerTitle="الدعم الفني المباشر · مُعِين AI"
-              headerSubtitle="بإشراف المطور محمد رمضان الحرباوي — يدعم النص والصور والملفات والفويس"
+              headerTitle="فريق الدعم الفني"
+              headerSubtitle="يسعدنا مساعدتك · بإشراف المطور محمد رمضان الحرباوي"
+              onlineLabel="متصل الآن"
               hasUnreadForViewer={Boolean(supportThread?.unreadByUser)}
-              emptyStateText="مرحباً بك في محادثة الدعم المباشرة! اكتب استفسارك أو أرفق صورة أو ملفاً أو رسالة صوتية وسيرد عليك الدعم في أقرب وقت."
+              emptyStateText="أهلاً بك! إذا واجهتك أي مشكلة في تحميل الملفات أو الحساب أو أردت الاستفسار عن ميزة، اكتب رسالتك أو اختر من الأزرار السريعة بالأسفل."
+              quickPrompts={SUPPORT_QUICK_PROMPTS}
+              containerClassName="h-[520px] sm:h-[580px]"
             />
-          </div>
+          )}
 
           {showLegacyTickets && tickets.length > 0 && (
-            <div className="shrink-0 max-h-56 overflow-y-auto space-y-2 pt-2 border-t border-indigo-100 dark:border-slate-800">
-              {tickets.map((t) => {
-                const st = STATUS_LABELS[t.status] || STATUS_LABELS.open;
-                return (
-                  <div
-                    key={t.id}
-                    className="p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/60 space-y-1.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-900 dark:text-white">{t.subject}</span>
-                      <span className={`font-semibold ${st.cls}`}>{st.label}</span>
-                    </div>
-                    <p className="text-slate-600 dark:text-slate-300">{t.message}</p>
-                    {t.adminReply && (
-                      <div className="p-2.5 rounded-lg bg-[#EEF0FF] dark:bg-indigo-950/60 text-slate-800 dark:text-slate-100">
-                        <strong className="text-[#5028E0] dark:text-indigo-300">رد الإدارة: </strong>
-                        {t.adminReply}
+            <div className="bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 space-y-2.5">
+              <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                الرسائل والتذاكر المؤرشفة ({tickets.length})
+              </div>
+              <div className="max-h-60 overflow-y-auto space-y-2">
+                {tickets.map((t) => {
+                  const st = STATUS_LABELS[t.status] || STATUS_LABELS.open;
+                  return (
+                    <div
+                      key={t.id}
+                      className="p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/60 space-y-1.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 dark:text-white">{t.subject}</span>
+                        <span className={`font-semibold ${st.cls}`}>{st.label}</span>
                       </div>
-                    )}
-                    {!t.adminReply && t.status === 'open' && (
-                      <button
-                        type="button"
-                        onClick={() => void closeSupportTicketUser(t.id)}
-                        className="text-[11px] text-slate-500 hover:text-rose-600"
-                      >
-                        إغلاق التذكرة
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+                      <p className="text-slate-600 dark:text-slate-300">{t.message}</p>
+                      {t.adminReply && (
+                        <div className="p-2.5 rounded-lg bg-[#EEF0FF] dark:bg-indigo-950/60 text-slate-800 dark:text-slate-100">
+                          <strong className="text-[#5028E0] dark:text-indigo-300">رد الإدارة: </strong>
+                          {t.adminReply}
+                        </div>
+                      )}
+                      {!t.adminReply && t.status === 'open' && (
+                        <button
+                          type="button"
+                          onClick={() => void closeSupportTicketUser(t.id)}
+                          className="text-[11px] text-slate-500 hover:text-rose-600"
+                        >
+                          إغلاق التذكرة
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
-      )}
+
+        {/* Side Column: Quick Info + Suggestions Card matching Mockup */}
+        <aside className="lg:col-span-4 xl:col-span-3 space-y-4">
+          {/* Card 1: معلومات سريعة */}
+          <div className="bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 p-5 shadow-sm space-y-3.5">
+            <div className="flex items-center gap-2 text-base font-extrabold text-slate-900 dark:text-white">
+              <Zap className="w-5 h-5 text-amber-500 fill-amber-400" />
+              <h2>معلومات سريعة</h2>
+            </div>
+
+            <div className="divide-y divide-indigo-100/70 dark:divide-slate-800 text-xs sm:text-sm">
+              <div className="py-2.5 flex items-center gap-3 text-slate-700 dark:text-slate-200 font-semibold">
+                <Clock className="w-4 h-4 text-[#5028E0] dark:text-indigo-300 shrink-0" />
+                <span>متوسط الرد أقل من دقيقة</span>
+              </div>
+              <div className="py-2.5 flex items-center gap-3 text-slate-700 dark:text-slate-200 font-semibold">
+                <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                </span>
+                <span>متوفر 24/7</span>
+              </div>
+              <div className="py-2.5 flex items-center gap-3 text-slate-700 dark:text-slate-200 font-semibold">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>دعم فني متخصص</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: اقتراحاتك تهمنا */}
+          <div className="bg-gradient-to-br from-[#F7F5FF] to-[#EEF2FF] dark:from-[#151B34] dark:to-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-200/80 dark:border-slate-800 p-5 shadow-sm text-center space-y-3">
+            <div className="inline-flex items-center justify-center gap-2 text-base font-extrabold text-slate-900 dark:text-white">
+              <Lightbulb className="w-5 h-5 text-amber-500" />
+              <h2>اقتراحاتك تهمنا</h2>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              شاركنا اقتراحك أو ملاحظاتك لتحسين تجربتك على المنصة باستمرار
+            </p>
+            <button
+              type="button"
+              onClick={onGoToFeedback}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#2563EB] hover:brightness-110 text-white text-xs sm:text-sm font-bold shadow-md transition-all"
+            >
+              <Send className="w-4 h-4" />
+              <span>إرسال اقتراح</span>
+            </button>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
