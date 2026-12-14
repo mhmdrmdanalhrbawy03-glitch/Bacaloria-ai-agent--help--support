@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, Mic, Send, Square, FileAudio } from 'lucide-react';
+import { CheckCircle2, Loader2, Mic, Send, Square, FileAudio } from 'lucide-react';
 import type { LocalAttachment } from '../types/chat';
 
 interface VoiceControlsProps {
   disabled?: boolean;
   onAttachVoice: (attachment: LocalAttachment) => void;
+  onSendRecitation?: (attachment: LocalAttachment) => void;
   onInsertTranscript: (text: string) => void;
   onError: (message: string) => void;
 }
@@ -12,6 +13,7 @@ interface VoiceControlsProps {
 export function VoiceControls({
   disabled,
   onAttachVoice,
+  onSendRecitation,
   onInsertTranscript,
   onError,
 }: VoiceControlsProps) {
@@ -107,9 +109,9 @@ export function VoiceControls({
     setRecording(false);
   };
 
-  const handleAttachAsVoiceNote = () => {
-    if (!recordedAudio) return;
-    onAttachVoice({
+  const buildAttachmentFromRecorded = (): LocalAttachment | null => {
+    if (!recordedAudio) return null;
+    return {
       id: `voice_${Date.now()}`,
       name: `رسالة_صوتية_${formatTimer(elapsedSec).replace(':', '-')}.webm`,
       mimeType: recordedAudio.mimeType,
@@ -117,7 +119,20 @@ export function VoiceControls({
       data: recordedAudio.base64,
       previewUrl: recordedAudio.previewUrl,
       kind: 'audio',
-    });
+    };
+  };
+
+  const handleAttachAsVoiceNote = () => {
+    const att = buildAttachmentFromRecorded();
+    if (!att) return;
+    onAttachVoice(att);
+    setRecordedAudio(null);
+  };
+
+  const handleSendRecitation = () => {
+    const att = buildAttachmentFromRecorded();
+    if (!att || !onSendRecitation) return;
+    onSendRecitation(att);
     setRecordedAudio(null);
   };
 
@@ -168,7 +183,19 @@ export function VoiceControls({
 
   if (recordedAudio) {
     return (
-      <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800">
+      <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800">
+        {onSendRecitation && (
+          <button
+            type="button"
+            onClick={handleSendRecitation}
+            disabled={transcribing}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition-colors whitespace-nowrap"
+            title="إرسال التسجيل لتسميع الحفظ وتصحيح القراءة أو النطق"
+          >
+            <CheckCircle2 className="w-3 h-3" />
+            <span>تسميع وتصحيح</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={handleAttachAsVoiceNote}

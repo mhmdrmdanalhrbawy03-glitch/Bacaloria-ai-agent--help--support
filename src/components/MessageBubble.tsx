@@ -62,6 +62,27 @@ function cleanForSpeechChunks(rawText: string): string[] {
   return chunks.length > 0 ? chunks : [normalized.slice(0, 260)];
 }
 
+function splitBilingualSegments(text: string): Array<{ text: string; isArabic: boolean }> {
+  const segments: Array<{ text: string; isArabic: boolean }> = [];
+  const regex = /([\u0600-\u06FF][\u0600-\u06FF\s0-9.,،؛؟!٪()\-]*)|([A-Za-z][A-Za-z0-9\s.,?!'"():;\-+/=]*)/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const part = match[0].trim();
+    if (!part) continue;
+    const isArabic = /[\u0600-\u06FF]/.test(part);
+    const prev = segments[segments.length - 1];
+    if (prev && prev.isArabic === isArabic && prev.text.length + part.length < 220) {
+      prev.text = `${prev.text} ${part}`;
+    } else {
+      segments.push({ text: part, isArabic });
+    }
+  }
+  if (segments.length === 0 && text.trim()) {
+    segments.push({ text: text.trim(), isArabic: /[\u0600-\u06FF]/.test(text) });
+  }
+  return segments;
+}
+
 export function MessageBubble({
   message,
   userPhotoUrl,
@@ -70,6 +91,7 @@ export function MessageBubble({
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const [ttsState, setTtsState] = useState<'idle' | 'loading' | 'playing'>('idle');
+  const [speechRate, setSpeechRate] = useState<number>(1);
   const [ttsError, setTtsError] = useState<string | null>(null);
   const [zoomedImage, setZoomedImage] = useState<{ src: string; alt: string } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -117,7 +139,7 @@ export function MessageBubble({
     return data.audioDataUrl as string;
   };
 
-  const speakWithBrowserInstant = (chunks: string[], sessionId: number): Promise<boolean> => {
+  const speakWithBrowserInstant = (chunks: string[], sessionId: number, rate: number): Promise<boolean> => {
     return new Promise((resolve) => {
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
         resolve(false);
@@ -125,11 +147,22 @@ export function MessageBubble({
       }
       const synth = window.speechSynthesis;
       const voices = synth.getVoices();
-      const hasArabic = /[\u0600-\u06FF]/.test(chunks[0] || '');
-      const preferredVoice =
-        voices.find((v) =>
-          hasArabic ? v.lang.toLowerCase().startsWith('ar') : v.lang.toLowerCase().startsWith('en')
-        ) || null;
+      const arVoice =
+        voices.find((v) => v.lang.toLowerCase().startsWith('ar-eg')) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('ar-sa')) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('ar')) ||
+        null;
+      const enVoice =
+        voices.find((v) => v.lang.toLowerCase().startsWith('en-us')) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('en-gb')) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('en')) ||
+        null;
+
+      const queue = chunks.flatMap((chunk) => splitBilingualSegments(chunk));
+      if (queue.length === 0) {
+        resolve(false);
+        return;
+      }
 
       synth.cancel();
       let idx = 0;
@@ -140,16 +173,18 @@ export function MessageBubble({
           resolve(true);
           return;
         }
-        if (idx >= chunks.length) {
+        if (idx >= queue.length) {
           setTtsState('idle');
           resolve(true);
           return;
         }
 
-        const utt = new SpeechSynthesisUtterance(chunks[idx]);
-        utt.lang = hasArabic ? 'ar-EG' : 'en-US';
-        utt.rate = 1.04;
-        if (preferredVoice) utt.voice = preferredVoice;
+        const seg = queue[idx];
+        const utt = new SpeechSynthesisUtterance(seg.text);
+        utt.lang = seg.isArabic ? 'ar-EG' : 'en-US';
+        utt.rate = rate;
+        if (seg.isArabic && arVoice) utt.voice = arVoice;
+        if (!seg.isArabic && enVoice) utt.voice = enVoice;
 
         let safetyTimer: number | null = null;
         if (!startedOnce) {
@@ -192,6 +227,14 @@ export function MessageBubble({
     });
   };
 
+  const handleCycleSpeechRate = () => {
+    const next = speechRate === 1 ? 1.2 : speechRate === 1.2 ? 0.85 : 1;
+    setSpeechRate(next);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = next;
+    }
+  };
+
   const handleSpeak = async () => {
     if (ttsState === 'playing' || ttsState === 'loading') {
       stopTtsPlayback();
@@ -205,7 +248,7 @@ export function MessageBubble({
     setTtsError(null);
     setTtsState('playing');
 
-    const instantPlayed = await speakWithBrowserInstant(chunks, sessionId);
+    const instantPlayed = await speakWithBrowserInstant(chunks, sessionId, speechRate);
     if (instantPlayed || ttsSessionRef.current !== sessionId) {
       return;
     }
@@ -231,6 +274,7 @@ export function MessageBubble({
 
         await new Promise<void>((resolve, reject) => {
           const audio = new Audio(audioDataUrl);
+          audio.playbackRate = speechRate;
           audioRef.current = audio;
           audio.onended = () => resolve();
           audio.onerror = () => reject(new Error('تعذر تشغيل المقطع الصوتي.'));
@@ -393,9 +437,18 @@ export function MessageBubble({
             <div className="flex items-center gap-1.5 text-xs">
               <button
                 type="button"
+                onClick={handleCycleSpeechRate}
+                title="تغيير سرعة قراءة الصوت"
+                className="px-2 py-1 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-[#5028E0] text-[11px] font-mono tabular-nums transition-colors"
+              >
+                {speechRate}x
+              </button>
+
+              <button
+                type="button"
                 onClick={handleSpeak}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors"
-                title={ttsState === 'playing' ? 'إيقاف الصوت' : 'استماع للحل'}
+                title={ttsState === 'playing' ? 'إيقاف الصوت' : 'استماع لقراءة الحل'}
               >
                 {ttsState === 'loading' ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[#5028E0]" />

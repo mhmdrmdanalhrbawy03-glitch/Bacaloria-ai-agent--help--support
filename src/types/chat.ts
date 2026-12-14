@@ -11,6 +11,7 @@ export type BaccalaureateSubject =
   | 'philosophy'
   | 'arabic'
   | 'languages'
+  | 'history'
   | 'cs';
 
 export type ChatModelId =
@@ -28,6 +29,8 @@ export interface UserProfileSummary {
   photoURL?: string;
   preferredModel: string;
   preferredSubject?: string;
+  conversationCount?: number;
+  messageCount?: number;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -132,3 +135,32 @@ export interface SupportChatMessageItem {
   attachmentDataUrl?: string;
   createdAtMs: number;
 }
+
+export interface PlatformRatingItem {
+  id: string;
+  uid: string;
+  userName: string;
+  userPhotoURL?: string;
+  rating: number;
+  comment: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type FeedbackType = 'suggestion' | 'complaint';
+export type FeedbackStatus = 'new' | 'reviewed' | 'resolved';
+
+export interface FeedbackEntryItem {
+  id: string;
+  ownerId: string;
+  userName: string;
+  userEmail: string;
+  type: FeedbackType;
+  subject: string;
+  details: string;
+  status: FeedbackStatus;
+  adminNote: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+

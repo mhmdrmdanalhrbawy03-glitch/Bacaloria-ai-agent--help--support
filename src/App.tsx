@@ -19,22 +19,27 @@ import {
   Globe,
   GraduationCap,
   Image as ImageIcon,
+  Languages,
   Lightbulb,
   Loader2,
   LogIn,
   Menu,
   MessageSquare,
+  MessageSquarePlus,
   Mic,
   Moon,
   Paperclip,
   PenLine,
+  Plus,
   RotateCcw,
   Send,
   ShieldCheck,
   Sparkles,
   Square,
+  Star,
   Sun,
   User as UserIcon,
+  Volume2,
   X,
   Zap,
 } from 'lucide-react';
@@ -46,13 +51,17 @@ import {
   saveMessageDoc,
   signInWithGooglePopup,
   signOutUser,
+  subscribeAllFeedbackEntriesAdmin,
   subscribeAllSupportThreadsAdmin,
   subscribeAllSupportTicketsAdmin,
   subscribeAllUsersAdmin,
+  subscribePlatformRatings,
   subscribeUserConversations,
+  subscribeUserFeedbackEntries,
   subscribeUserSupportThread,
   subscribeUserSupportTickets,
   syncUserProfile,
+  syncUserUsageCountsIfNeeded,
   updateConversationDoc,
 } from './lib/firebase';
 import {
@@ -62,8 +71,10 @@ import {
   type ChatMessageItem,
   type ChatModelId,
   type ConversationSummary,
+  type FeedbackEntryItem,
   type GroundingSource,
   type LocalAttachment,
+  type PlatformRatingItem,
   type SupportThreadItem,
   type SupportTicketItem,
   type UserProfileSummary,
@@ -76,11 +87,12 @@ import {
   AdminDashboardPage,
   FaqFullPage,
   FeaturesFullPage,
+  FeedbackFullPage,
+  RatingsFullPage,
   SupportFullPage,
 } from './components/WorkspacePages';
 
 const HERO_IMAGE_URL = '/src/assets/images/hero_ai_tutor_banner_1797190838475.jpg';
-const ROCKET_IMAGE_URL = '/src/assets/images/rocket_launch_icon_1797190841104.jpg';
 
 const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string; samplePrompt: string }[] = [
   {
@@ -120,8 +132,13 @@ const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string; samplePrompt: 
   },
   {
     id: 'languages',
-    label: 'اللغات',
-    samplePrompt: 'لخّص أهم قواعد الأزمنة في اللغة الإنجليزية (Present Perfect vs Past Simple) مع أمثلة واضحة.',
+    label: 'اللغات الأجنبية',
+    samplePrompt: 'لخّص أهم قواعد الأزمنة في اللغة الإنجليزية (Present Perfect vs Past Simple) مع أمثلة مترجمة واضحة.',
+  },
+  {
+    id: 'history',
+    label: 'التاريخ والجغرافيا',
+    samplePrompt: 'لخّص أهم أسباب ونتائج الحرب العالمية الثانية وتأثيرها على حركات التحرر بأسلوب منظم.',
   },
   {
     id: 'cs',
@@ -235,6 +252,10 @@ export default function App() {
   const [adminTickets, setAdminTickets] = useState<SupportTicketItem[]>([]);
   const [adminSupportThreads, setAdminSupportThreads] = useState<SupportThreadItem[]>([]);
   const [adminUsers, setAdminUsers] = useState<UserProfileSummary[]>([]);
+  const [platformRatings, setPlatformRatings] = useState<PlatformRatingItem[]>([]);
+  const [userFeedbackEntries, setUserFeedbackEntries] = useState<FeedbackEntryItem[]>([]);
+  const [adminFeedbackEntries, setAdminFeedbackEntries] = useState<FeedbackEntryItem[]>([]);
+  const [showQuickConvsMenu, setShowQuickConvsMenu] = useState(false);
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
@@ -269,6 +290,7 @@ export default function App() {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastRequestRef = useRef<{ prompt: string; attachments: LocalAttachment[] } | null>(null);
+  const syncedUsageRef = useRef<string>('');
 
   const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
   const isGuestLimitReached =
@@ -315,11 +337,21 @@ export default function App() {
         setConversations([]);
         setUserTickets([]);
         setUserSupportThread(null);
+        setUserFeedbackEntries([]);
         setAdminTickets([]);
         setAdminSupportThreads([]);
         setAdminUsers([]);
+        setAdminFeedbackEntries([]);
       }
     });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribePlatformRatings(
+      (list) => setPlatformRatings(list),
+      (err) => console.error(err)
+    );
     return unsub;
   }, []);
 
@@ -327,7 +359,18 @@ export default function App() {
     if (!authReady || !user) return;
     const unsub = subscribeUserConversations(
       user.uid,
-      (list) => setConversations(list),
+      (list) => {
+        setConversations(list);
+        const totalEstUserMsgs = list.reduce(
+          (sum, c) => sum + Math.max(0, Math.ceil((c.messageCount || 0) / 2)),
+          0
+        );
+        const sig = `${user.uid}:${list.length}:${totalEstUserMsgs}`;
+        if (syncedUsageRef.current !== sig) {
+          syncedUsageRef.current = sig;
+          void syncUserUsageCountsIfNeeded(user.uid, list.length, totalEstUserMsgs);
+        }
+      },
       (err) => {
         console.error(err);
         setErrorBanner('تعذر مزامنة سجل المحادثات من السحابة.');
@@ -348,9 +391,15 @@ export default function App() {
       (thread) => setUserSupportThread(thread),
       (err) => console.error(err)
     );
+    const unsubFeedback = subscribeUserFeedbackEntries(
+      user.uid,
+      (list) => setUserFeedbackEntries(list),
+      (err) => console.error(err)
+    );
     return () => {
       unsubTickets();
       unsubThread();
+      unsubFeedback();
     };
   }, [authReady, user]);
 
@@ -368,10 +417,15 @@ export default function App() {
       (list) => setAdminUsers(list),
       (err) => console.error(err)
     );
+    const unsubFeedback = subscribeAllFeedbackEntriesAdmin(
+      (list) => setAdminFeedbackEntries(list),
+      (err) => console.error(err)
+    );
     return () => {
       unsubTickets();
       unsubThreads();
       unsubUsers();
+      unsubFeedback();
     };
   }, [authReady, user]);
 
@@ -868,8 +922,10 @@ export default function App() {
     void handleSend(val);
   };
 
-  const isFullPageTab =
-    activeTab === 'features' || activeTab === 'faq' || activeTab === 'support' || activeTab === 'admin';
+  const avgPlatformRating =
+    platformRatings.length > 0
+      ? (platformRatings.reduce((acc, r) => acc + r.rating, 0) / platformRatings.length).toFixed(1)
+      : null;
 
   return (
     <div
@@ -900,14 +956,15 @@ export default function App() {
       )}
 
       {/* Top Header Bar (3-Zone Contract) */}
-      <header className="h-16 shrink-0 bg-white/95 dark:bg-[#11162A]/95 border-b border-indigo-100 dark:border-slate-800/90 px-4 sm:px-6 flex items-center justify-between gap-6 backdrop-blur z-20">
-        {/* Zone 1: Brand Wordmark */}
-        <div className="flex items-center gap-3 shrink-0">
+      <header className="h-16 shrink-0 bg-white/95 dark:bg-[#11162A]/95 border-b border-indigo-100 dark:border-slate-800/90 px-4 sm:px-6 flex items-center justify-between gap-4 backdrop-blur z-20">
+        {/* Zone 1: Always-Visible 3-Bar Drawer Toggle + Brand Wordmark */}
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
-            className="lg:hidden p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors"
-            aria-label="تبديل القائمة الجانبية"
+            className="p-2 rounded-xl border border-indigo-100 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-[#5028E0] transition-colors"
+            aria-label="قائمة المحادثات والأقسام"
+            title="عرض أو إخفاء قائمة المحادثات"
           >
             <Menu className="w-5 h-5" />
           </button>
@@ -927,7 +984,7 @@ export default function App() {
         </div>
 
         {/* Zone 2: Clean Single-Line Nav Links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
+        <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-slate-600 dark:text-slate-300">
           <button
             type="button"
             onClick={() => {
@@ -952,6 +1009,33 @@ export default function App() {
             }`}
           >
             المميزات
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('ratings')}
+            className={`py-1 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              activeTab === 'ratings'
+                ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
+                : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
+            }`}
+          >
+            <span>التقييمات</span>
+            {avgPlatformRating && (
+              <span className="text-[11px] font-bold text-amber-500 tabular-nums">
+                {avgPlatformRating}★
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('feedback')}
+            className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              activeTab === 'feedback'
+                ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
+                : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
+            }`}
+          >
+            الاقتراحات والشكاوي
           </button>
           <button
             type="button"
@@ -1071,6 +1155,20 @@ export default function App() {
                 }}
                 onOpenPicker={openPickerWithAccept}
               />
+            ) : activeTab === 'ratings' ? (
+              <RatingsFullPage
+                user={user}
+                isSigningIn={isSigningIn}
+                onSignIn={handleSignIn}
+                ratings={platformRatings}
+              />
+            ) : activeTab === 'feedback' ? (
+              <FeedbackFullPage
+                user={user}
+                isSigningIn={isSigningIn}
+                onSignIn={handleSignIn}
+                entries={userFeedbackEntries}
+              />
             ) : activeTab === 'faq' ? (
               <FaqFullPage
                 onGoToSupport={() => setActiveTab('support')}
@@ -1091,6 +1189,8 @@ export default function App() {
                 supportThreads={adminSupportThreads}
                 tickets={adminTickets}
                 users={adminUsers}
+                feedbackEntries={adminFeedbackEntries}
+                platformRatings={platformRatings}
               />
             ) : activeTab === 'files' ? (
               <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-6 space-y-6">
@@ -1386,9 +1486,100 @@ export default function App() {
 
                 {/* Main Interactive Chat Container */}
                 <section className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-xs">
-                  {/* Compact Subject & Answer-Style Control Strip */}
-                  <div className="shrink-0 px-4 py-2.5 border-b border-indigo-100/80 dark:border-slate-800 bg-[#FAFBFD] dark:bg-[#0E1325] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  {/* Compact 3-Bar Switcher, Subject & Answer-Style Control Strip */}
+                  <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-indigo-100/80 dark:border-slate-800 bg-[#FAFBFD] dark:bg-[#0E1325] flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
+                      {/* 3-Bar Conversations Quick Switcher inside Chat */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => setShowQuickConvsMenu((v) => !v)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 hover:border-[#5028E0] text-slate-700 dark:text-slate-200 font-semibold transition-colors whitespace-nowrap"
+                          title="التنقل بين المحادثات (3 شرط)"
+                          aria-label="التنقل بين المحادثات"
+                        >
+                          <Menu className="w-3.5 h-3.5 text-[#5028E0] dark:text-indigo-300" />
+                          <span>المحادثات</span>
+                          {user && conversations.length > 0 && (
+                            <span className="text-[11px] text-[#5028E0] dark:text-indigo-300 tabular-nums">
+                              ({conversations.length})
+                            </span>
+                          )}
+                        </button>
+
+                        {showQuickConvsMenu && (
+                          <div className="absolute right-0 top-full mt-1.5 w-72 max-h-80 overflow-y-auto rounded-2xl bg-white dark:bg-[#141A33] border border-indigo-200 dark:border-slate-700 shadow-xl z-40 p-2 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 px-2 py-1 border-b border-indigo-100 dark:border-slate-800">
+                              <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                                التنقل السريع بين المحادثات
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setShowQuickConvsMenu(false)}
+                                className="p-1 rounded text-slate-400 hover:text-slate-700"
+                                aria-label="إغلاق"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleNewConversation();
+                                setShowQuickConvsMenu(false);
+                              }}
+                              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-[#EEF0FF] dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-300 font-bold hover:brightness-95 transition-all"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>بدء محادثة جديدة</span>
+                            </button>
+
+                            {!user ? (
+                              <div className="p-3 text-center space-y-2">
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  سجّل الدخول بحساب Google لحفظ والانتقال بين محادثاتك السابقة.
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowQuickConvsMenu(false);
+                                    void handleSignIn();
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5028E0] text-white text-[11px] font-semibold"
+                                >
+                                  <LogIn className="w-3 h-3" />
+                                  <span>دخول بـ Google</span>
+                                </button>
+                              </div>
+                            ) : conversations.length === 0 ? (
+                              <div className="p-3 text-center text-[11px] text-slate-500">
+                                لا توجد محادثات سابقة بعد.
+                              </div>
+                            ) : (
+                              conversations.slice(0, 15).map((conv) => (
+                                <button
+                                  key={conv.id}
+                                  type="button"
+                                  onClick={() => {
+                                    void handleSelectConversation(conv.id);
+                                    setShowQuickConvsMenu(false);
+                                  }}
+                                  className={`w-full text-right flex items-center gap-2 px-3 py-2 rounded-xl transition-colors ${
+                                    conv.id === activeConversationId
+                                      ? 'bg-[#5028E0] text-white font-semibold'
+                                      : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                                  }`}
+                                >
+                                  <MessageSquare className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                                  <span className="truncate flex-1">{conv.title}</span>
+                                </button>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+
                       <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800">
                         {ANSWER_STYLE_OPTIONS.map((opt) => {
                           const Icon = opt.icon;
@@ -1469,97 +1660,184 @@ export default function App() {
                         <span className="text-sm">جاري تحميل المحادثة...</span>
                       </div>
                     ) : messages.length === 0 ? (
-                      <div className="max-w-3xl mx-auto py-2 space-y-4">
-                        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-1">
-                          <span className="font-semibold text-slate-700 dark:text-slate-200">
-                            ابدأ بسؤال سريع أو ارفع مسألتك
-                          </span>
-                          {!user && (
-                            <span className="text-[#5028E0] dark:text-indigo-300 font-medium">
-                              {isGuestLimitReached
-                                ? 'سجّل الدخول للمتابعة مجاناً'
-                                : 'الرسالة الأولى متاحة بدون تسجيل'}
+                      <div className="max-w-5xl mx-auto py-1 space-y-5">
+                        {/* Balanced Horizontal Features Grid */}
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between px-1 text-xs">
+                            <span className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                              <Sparkles className="w-3.5 h-3.5 text-[#5028E0] dark:text-indigo-400" />
+                              <span>مميزات مُعِين AI المتكاملة</span>
                             </span>
-                          )}
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('features')}
+                              className="text-[#5028E0] dark:text-indigo-300 font-semibold hover:underline"
+                            >
+                              عرض كل المميزات ←
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModel('gemini-3.5-flash-lite');
+                                textareaRef.current?.focus();
+                              }}
+                              className="text-right p-3.5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-all space-y-2"
+                            >
+                              <span className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-500 flex items-center justify-center">
+                                <Zap className="w-4 h-4" />
+                              </span>
+                              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                                إجابة فورية ودقيقة
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                                حلول منظمة في الفيزياء والرياضيات بأسرع وقت دون أخطاء
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSubject('arabic');
+                                textareaRef.current?.focus();
+                              }}
+                              className="text-right p-3.5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-all space-y-2"
+                            >
+                              <span className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 flex items-center justify-center">
+                                <Languages className="w-4 h-4" />
+                              </span>
+                              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                                العربية والإنجليزية والمواد
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                                إعراب وبلاغة وترجمة وقواعد جميع مواد البكالوريا بدقة
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => textareaRef.current?.focus()}
+                              className="text-right p-3.5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-all space-y-2"
+                            >
+                              <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center">
+                                <Volume2 className="w-4 h-4" />
+                              </span>
+                              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                                تسميع صوتي وقراءة ناطقة
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                                سجّل تسميعك للتصحيح الفوري واستمع للإجابة بالعربية والإنجليزية
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openPickerWithAccept('image/*,video/*,application/pdf,.txt,.md,.csv,.py,.js')
+                              }
+                              className="text-right p-3.5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-all space-y-2"
+                            >
+                              <span className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center">
+                                <ImageIcon className="w-4 h-4" />
+                              </span>
+                              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                                تحليل الصور والفيديو وPDF
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                                قراءة خط اليد وأوراق الامتحانات والمستندات وشرحها فوراً
+                              </p>
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSubject('physics');
-                              void handleSend(SUBJECT_OPTIONS[2].samplePrompt);
-                            }}
-                            className="text-right p-4 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-colors space-y-1.5"
-                          >
-                            <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
-                              مسألة فيزياء بالخطوات والوحدات
-                            </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                              {SUBJECT_OPTIONS[2].samplePrompt}
-                            </p>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSubject('math');
-                              void handleSend(
-                                'ادرس تغيرات الدالة f(x) = (x² - 1)e^x واحسب نهاياتها عند الأطراف مع جدول التغيرات.'
-                              );
-                            }}
-                            className="text-right p-4 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-colors space-y-1.5"
-                          >
-                            <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
-                              حل مسألة رياضيات وتحقق كامل
-                            </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                              ادرس تغيرات الدالة f(x) = (x² - 1)e^x واحسب نهاياتها عند الأطراف مع جدول التغيرات.
-                            </p>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openPickerWithAccept(
-                                'image/*,application/pdf,.txt,.md,.csv,.json,.py,.js,.ts'
-                              )
-                            }
-                            className="text-right p-4 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-colors flex items-start gap-3"
-                          >
-                            <span className="w-9 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center shrink-0">
-                              <ImageIcon className="w-4 h-4" />
+                        {/* Quick Start Examples */}
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-1">
+                            <span className="font-bold text-slate-700 dark:text-slate-200">
+                              جرّب سؤالاً فورياً أو ابدأ الآن
                             </span>
-                            <div className="space-y-1">
-                              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                                ارفع صورة تمرين أو PDF
-                              </div>
-                              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                                قراءة المعطيات والمعادلات من الورقة أو خط اليد وحلها بدقة
-                              </p>
-                            </div>
-                          </button>
+                            {!user && (
+                              <span className="text-[#5028E0] dark:text-indigo-300 font-medium">
+                                {isGuestLimitReached
+                                  ? 'سجّل الدخول للمتابعة مجاناً'
+                                  : 'الرسالة الأولى متاحة بدون تسجيل'}
+                              </span>
+                            )}
+                          </div>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAnswerStyle('grade');
-                              textareaRef.current?.focus();
-                            }}
-                            className="text-right p-4 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-colors flex items-start gap-3"
-                          >
-                            <span className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center shrink-0">
-                              <CheckCircle2 className="w-4 h-4" />
-                            </span>
-                            <div className="space-y-1">
-                              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                                تصحيح إجابتك في الامتحان
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSubject('physics');
+                                void handleSend(SUBJECT_OPTIONS[2].samplePrompt);
+                              }}
+                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
+                            >
+                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
+                                مسألة فيزياء بالخطوات
                               </div>
-                              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                                اكتب أو صوّر حلك لنكتشف الخطأ ونكتب الحل النموذجي الكامل
+                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                                {SUBJECT_OPTIONS[2].samplePrompt}
                               </p>
-                            </div>
-                          </button>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSubject('math');
+                                void handleSend(
+                                  'ادرس تغيرات الدالة f(x) = (x² - 1)e^x واحسب نهاياتها عند الأطراف مع جدول التغيرات.'
+                                );
+                              }}
+                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
+                            >
+                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
+                                تحليل دالة في الرياضيات
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                                ادرس تغيرات الدالة f(x) = (x² - 1)e^x واحسب نهاياتها عند الأطراف.
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSubject('arabic');
+                                void handleSend(
+                                  'أعرب الجملة التالية إعراباً تفصيلياً: (العلمُ نورٌ يهدي الطالبَ إلى النجاحِ).'
+                                );
+                              }}
+                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
+                            >
+                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
+                                إعراب وبلاغة عربية
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                                أعرب الجملة التالية إعراباً تفصيلياً مع التشكيل والبيان.
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSubject('languages');
+                                void handleSend(
+                                  'اشرح الفرق بين Present Perfect و Past Simple في الإنجليزية مع 4 أمثلة مترجمة.'
+                                );
+                              }}
+                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
+                            >
+                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
+                                قواعد اللغة الإنجليزية
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                                اشرح الفرق بين Present Perfect و Past Simple مع أمثلة مترجمة.
+                              </p>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ) : (
@@ -1692,6 +1970,12 @@ export default function App() {
                         <VoiceControls
                           disabled={isSending}
                           onAttachVoice={(att) => setAttachments((prev) => [...prev, att].slice(0, 6))}
+                          onSendRecitation={(att) =>
+                            void sendMessageCore(
+                              'استمع إلى تسميعي الصوتي وصحّح أي خطأ في الحفظ أو النطق أو القواعد بدقة.',
+                              [att]
+                            )
+                          }
                           onInsertTranscript={(txt) =>
                             setInputText((prev) => (prev ? `${prev} ${txt}` : txt))
                           }
@@ -1753,13 +2037,31 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 dark:text-slate-400">
                 <button
                   type="button"
                   onClick={() => setActiveTab('features')}
                   className="hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors"
                 >
                   المميزات
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('ratings')}
+                  className="hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors inline-flex items-center gap-1"
+                >
+                  <Star className="w-3 h-3 text-amber-500" />
+                  <span>التقييمات</span>
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('feedback')}
+                  className="hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors inline-flex items-center gap-1"
+                >
+                  <MessageSquarePlus className="w-3 h-3" />
+                  <span>الاقتراحات والشكاوي</span>
                 </button>
                 <span aria-hidden="true">·</span>
                 <button
@@ -1780,147 +2082,6 @@ export default function App() {
               </div>
             </footer>
           </main>
-
-          {/* Side Features Panel (shown alongside chat workspace on xl screens) */}
-          {!isFullPageTab && (
-            <aside className="hidden xl:flex flex-col w-72 shrink-0 gap-3.5 overflow-y-auto">
-              <div className="bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-xs">
-                <div className="px-4 py-3 bg-gradient-to-l from-[#5028E0] to-[#744BF7] text-white font-bold text-sm flex items-center justify-between">
-                  <span>مميزاتنا</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('features')}
-                    className="text-[11px] text-indigo-100 hover:text-white underline"
-                  >
-                    عرض الكل
-                  </button>
-                </div>
-                <div className="p-3 space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('home');
-                      setModel('gemini-3.5-flash-lite');
-                      textareaRef.current?.focus();
-                    }}
-                    className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
-                  >
-                    <span className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-500 flex items-center justify-center shrink-0">
-                      <Zap className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        إجابة دقيقة وسريعة
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        تحقق مضاعف في ثوانٍ معدودة
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openPickerWithAccept('image/*,video/*,application/pdf,.txt,.md,.csv,.py,.js')
-                    }
-                    className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
-                  >
-                    <span className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-400 flex items-center justify-center shrink-0">
-                      <FileText className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        دعم الصور والفيديو والملفات
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        ارفع أسئلتك واحصل على حل فوري
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('home');
-                      setMode('baccalaureate');
-                      setAnswerStyle('grade');
-                      textareaRef.current?.focus();
-                    }}
-                    className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
-                  >
-                    <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center shrink-0">
-                      <CheckCircle2 className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        تصحيح إجابات البكالوريا
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        فحص حلك واكتشاف الأخطاء بدقة
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('docs')}
-                    className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
-                  >
-                    <span className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
-                      <PenLine className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        جميع المواد والمناهج
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        رياضيات، فيزياء، كيمياء وبرمجة
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('support')}
-                    className="w-full text-right flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F4F5FB] dark:hover:bg-slate-800/70 transition-colors"
-                  >
-                    <span className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                      <MessageSquare className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        دعم فني مباشر
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        تواصل معنا واحصل على رد سريع
-                      </div>
-                    </div>
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleNewConversation}
-                className="relative rounded-2xl overflow-hidden bg-gradient-to-l from-[#4A25D9] to-[#6E47F5] text-white p-4 text-right flex items-center justify-between gap-3 shadow-xs hover:brightness-105 transition-all"
-              >
-                <div className="space-y-1 z-10">
-                  <div className="text-sm font-bold leading-snug">
-                    ابدأ الآن مجاناً!
-                  </div>
-                  <div className="text-[11px] text-indigo-100 leading-relaxed">
-                    اكتشف قوة المساعد الذكي في حل جميع الأسئلة بلا حدود
-                  </div>
-                </div>
-                <img
-                  src={ROCKET_IMAGE_URL}
-                  alt="انطلق الآن"
-                  referrerPolicy="no-referrer"
-                  className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-sm"
-                />
-              </button>
-            </aside>
-          )}
         </div>
       </div>
       {showAuthGateModal && !user && (

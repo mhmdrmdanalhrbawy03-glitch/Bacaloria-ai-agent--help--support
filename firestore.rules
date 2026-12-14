@@ -32,7 +32,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'preferredModel', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'preferredModel', 'preferredSubject', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'preferredModel', 'preferredSubject', 'conversationCount', 'messageCount', 'createdAt', 'updatedAt'])
         && data.uid is string
         && data.uid == request.auth.uid
         && data.uid == userId
@@ -47,6 +47,8 @@ service cloud.firestore {
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
         && data.preferredModel in ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon']
         && (!('preferredSubject' in data) || (data.preferredSubject is string && data.preferredSubject.size() <= 60))
+        && (!('conversationCount' in data) || (data.conversationCount is int && data.conversationCount >= 0 && data.conversationCount <= 100000))
+        && (!('messageCount' in data) || (data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 1000000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -184,6 +186,53 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPlatformRating(data, ratingId) {
+      return data.keys().hasAll(['uid', 'userName', 'rating', 'comment', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'userPhotoURL', 'rating', 'comment', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid == ratingId
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.userName is string
+        && data.userName.size() >= 1
+        && data.userName.size() <= 120
+        && (!('userPhotoURL' in data) || (data.userPhotoURL is string && data.userPhotoURL.size() <= 500))
+        && data.rating is int
+        && data.rating >= 1
+        && data.rating <= 5
+        && data.comment is string
+        && data.comment.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedbackEntry(data) {
+      return data.keys().hasAll(['ownerId', 'userName', 'userEmail', 'type', 'subject', 'details', 'status', 'adminNote', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'userName', 'userEmail', 'type', 'subject', 'details', 'status', 'adminNote', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.userName is string
+        && data.userName.size() >= 1
+        && data.userName.size() <= 120
+        && data.userEmail is string
+        && data.userEmail.size() >= 3
+        && data.userEmail.size() <= 200
+        && data.type in ['suggestion', 'complaint']
+        && data.subject is string
+        && data.subject.size() >= 2
+        && data.subject.size() <= 160
+        && data.details is string
+        && data.details.size() >= 4
+        && data.details.size() <= 2500
+        && data.status in ['new', 'reviewed', 'resolved']
+        && data.adminNote is string
+        && data.adminNote.size() <= 1500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
@@ -200,7 +249,7 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'preferredModel', 'preferredSubject', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'preferredModel', 'preferredSubject', 'conversationCount', 'messageCount', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -346,6 +395,56 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isAdmin() && isValidId(threadId) && isValidId(messageId);
       }
+    }
+
+    match /platformRatings/{ratingId} {
+      allow get: if isValidId(ratingId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(ratingId)
+        && ratingId == request.auth.uid
+        && isValidPlatformRating(incoming(), ratingId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(ratingId)
+        && ratingId == request.auth.uid
+        && existing().uid == request.auth.uid
+        && isValidPlatformRating(incoming(), ratingId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'userPhotoURL', 'rating', 'comment', 'updatedAt']);
+      allow delete: if isValidId(ratingId) && ((isVerifiedUser() && existing().uid == request.auth.uid) || isAdmin());
+    }
+
+    match /feedbackEntries/{entryId} {
+      allow get: if isVerifiedUser()
+        && isValidId(entryId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && isValidFeedbackEntry(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().userEmail == request.auth.token.email
+        && incoming().status == 'new'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(entryId)
+        && isValidFeedbackEntry(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().userEmail == existing().userEmail
+        && incoming().type == existing().type
+        && incoming().subject == existing().subject
+        && incoming().details == existing().details
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(entryId);
     }
   }
 }

@@ -105,8 +105,9 @@ const SUBJECT_LABELS: Record<string, string> = {
   chemistry: 'الكيمياء (الأحماض والأسس، الأكسدة والإرجاع، الحركية الكيميائية، الكيمياء العضوية)',
   biology: 'العلوم الطبيعية والحياة (الوراثة، المناعة، الاتصال العصبي، التركيب الضوئي)',
   philosophy: 'الفلسفة (المقالة الجدلية، الاستقصاء بالوضع والرفع، تحليل النصوص)',
-  arabic: 'اللغة العربية وآدابها (النحو، الصرف، البلاغة، العروض، البناء الفكري واللغوي)',
-  languages: 'اللغات الأجنبية (الإنجليزية والفرنسية — القواعد، الفهم، التعبير الكتابي)',
+  arabic: 'اللغة العربية وآدابها (النحو والإعراب، الصرف، البلاغة والبيان، العروض، البناء الفكري واللغوي)',
+  languages: 'اللغات الأجنبية (الإنجليزية والفرنسية — القواعد والأزمنة، الفهم، الترجمة، والتعبير الكتابي)',
+  history: 'التاريخ والجغرافيا (التواريخ، الشخصيات، المصطلحات، وتحليل المقالات والخرائط)',
   cs: 'علوم الحاسوب والبرمجة (الخوارزميات، هياكل البيانات، قواعد البيانات، Python / JS / C++)',
 };
 
@@ -133,12 +134,24 @@ export interface ChatRequestBody {
   deepThinking?: boolean;
 }
 
-function buildSystemInstruction(
-  mode: string,
-  subject: string,
-  answerStyle: string,
-  isMathOrPhysics: boolean
-): string {
+function buildSystemInstruction(params: {
+  mode: string;
+  subject: string;
+  answerStyle: string;
+  isMathOrPhysics: boolean;
+  isArabicTopic: boolean;
+  isLanguageTopic: boolean;
+  isRecitationOrAudio: boolean;
+}): string {
+  const {
+    mode,
+    subject,
+    answerStyle,
+    isMathOrPhysics,
+    isArabicTopic,
+    isLanguageTopic,
+    isRecitationOrAudio,
+  } = params;
   const subjectLabel = SUBJECT_LABELS[subject] || SUBJECT_LABELS.general;
 
   const physicsMathProtocol = isMathOrPhysics
@@ -158,17 +171,50 @@ function buildSystemInstruction(
   • تجنّب استخدام \`\\[\` و \`\\]\` أو \`\\(\` و \`\\)\`، ولا تكتب نصاً عربياً طويلاً داخل \`$ ... $\`.`
     : '';
 
-  const coreReadingRules = `منهجية الدقة القصوى وجودة التنظيم (إلزامي):
+  const arabicProtocol = isArabicTopic
+    ? `
+بروتوكول التميّز في اللغة العربية وآدابها:
+- في **النحو والإعراب**: اعرب كل كلمة مطلوبة أو جملة بين قوسين إعراباً نموذجياً تاماً (الموقع الإعرابي + الحالة + العلامة + السبب)، مع ضبط أواخر الكلمات بالشكل التوضيحي.
+- في **البلاغة والصرف والعروض**: سمِّ الصورة البيانية أو المحسن البديعي أو البحر الشعري بدقة مع شرح وجه الشبه والأثر البلاغي.
+- في **التعبير والبناء الفكري**: قدّم أفكاراً مترابطة، لغة عربية فصيحة سليمة من الأخطاء الإملائية، وخلاصة مركزة.`
+    : '';
+
+  const languageProtocol = isLanguageTopic
+    ? `
+بروتوكول التميّز في اللغة الإنجليزية واللغات الأجنبية:
+- اشرح القاعدة اللغوية أو الزمن (Grammar / Tenses) بوضوح، ثم قدّم أمثلة إنجليزية صحيحة ومتنوعة مع **ترجمتها العربية المباشرة**.
+- عند تصحيح جمل أو كتابة فقرات (Paragraph / Essay): أبرز الخطأ الدقيق وسبب التصحيح، ثم اكتب النسخة الاحترافية السليمة كاملة.`
+    : '';
+
+  const recitationProtocol = isRecitationOrAudio
+    ? `
+بروتوكول التسميع والمراجعة الصوتية:
+- عند استلام مقطع صوتي أو طلب تسميع/حفظ/قراءة:
+  1) فرّغ ما سمعته بدقة واذكر **نسبة الإتقان وما أصاب فيه الطالب**.
+  2) حدّد بدقة أي كلمة سقطت أو أُبدلت أو أُخطئ في نطقها أو تشكيلها.
+  3) اكتب النص أو القاعدة الكاملة مضبوطة لتثبيت الحفظ والنطق الصحيح.`
+    : '';
+
+  const otherSubjectsProtocol =
+    subject === 'chemistry' || subject === 'biology' || subject === 'philosophy' || subject === 'history' || subject === 'cs'
+      ? `
+ضوابط التخصص في ${subjectLabel}:
+- الكيمياء: موازنة المعادلات بدقة مع الحالة الفيزيائية، وحساب كميات المادة وجدول التقدم والتركيز.
+- العلوم الطبيعية: الالتزام بالمنهجية العلمية (التحليل ← التفسير ← الاستنتاج) بدقة المصطلحات.
+- الفلسفة والتاريخ: طرح الإشكالية، تحديد التواريخ والشخصيات والمصطلحات بدقة، وموازنة الحجج بموضوعية.
+- البرمجة: كود نظيف ومُعلّق مع توضيح الفكرة والتعقيد الزمني.`
+      : '';
+
+  const coreReadingRules = `منهجية السرعة والدقة وجودة التنظيم (إلزامي):
 1. التحقق المزدوج ومنع الأخطاء:
    - اقرأ كل كلمة ورقم وإشارة (+ / -) وأسّ ووحدة قياس بدقة تامة قبل بدء الحل.
    - في أسئلة الصور أو الخط اليدوي أو PDF أو الفيديو: ابدأ بكتابة **نص السؤال المقروء** باختصار للتأكد من قراءة المعطيات دون خطأ، وإذا كان هناك رقم غير واضح نبّه المستخدم فوراً ولا تخمّن.
    - في أسئلة الاختيار من متعدد: اختبر كل خيار وتحقّق من سبب استبعاد الخيارات الخاطئة قبل تأكيد الخيار الصحيح.
-2. التنظيم البصري الهادئ:
-   - تجنّب الحشو والخطوط الفاصلة المتكررة (\`---\`)؛ نظّم الإجابة مباشرة في أقسام مرتبة ومريحة للعين:
-     • **المعطيات والفكرة الأساسية** (أو **القانون المستخدم**)
-     • **خطوات الحل المرتبة** (خطوات مرقمة قصيرة وواضحة)
-     • **التحقق السريع** (عند وجود حسابات أو شروط)
-     • > **النتيجة النهائية:** (اكتب الخلاصة الدقيقة مع الوحدة داخل صندوق الاقتباس لتبرز بوضوح)${physicsMathProtocol}`;
+2. التنظيم البصري الهادئ والاختصار الذكي:
+   - ادخل في صلب الإجابة مباشرة دون مقدمات طويلة، وتجنّب الخطوط الفاصلة المتكررة (\`---\`)؛ نظّم الإجابة في أقسام مرتبة:
+     • **الفكرة الأساسية / المعطيات**
+     • **خطوات الحل أو الشرح المرتب** (مرقمة وواضحة)
+     • > **الخلاصة / النتيجة النهائية:** (داخل صندوق الاقتباس لتبرز بوضوح)${physicsMathProtocol}${arabicProtocol}${languageProtocol}${recitationProtocol}${otherSubjectsProtocol}`;
 
   const styleDirective =
     answerStyle === 'grade'
@@ -181,12 +227,12 @@ function buildSystemInstruction(
 - التزم بالتسلسل المنهجي الرسمي مع إضافة سطر **تنبيه ذكي** عند وجود فخ شائع في الامتحانات.`;
 
   if (mode === 'baccalaureate') {
-    return `أنت "مُعِين AI"، أستاذ وخبير متمرس في الفيزياء والرياضيات ومناهج البكالوريا والثانوية العامة (${subjectLabel}).
+    return `أنت "مُعِين AI"، أستاذ وخبير متمرس في الفيزياء والرياضيات واللغة العربية والإنجليزية وكافة مناهج البكالوريا والثانوية العامة (${subjectLabel}).
 ${coreReadingRules}
 ${styleDirective}`;
   }
 
-  return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي متقدم دقيق ومُنظّم في الفيزياء، الرياضيات، العلوم، البرمجة، اللغات، وتحليل الصور والفيديو والملفات.
+  return `أنت "مُعِين AI"، مساعد ذكاء اصطناعي متقدم سريع ودقيق ومُنظّم في الفيزياء، الرياضيات، اللغة العربية، الإنجليزية، العلوم، البرمجة، التسميع الصوتي، وتحليل الصور والفيديو والملفات.
 ${coreReadingRules}
 ${styleDirective}`;
 }
@@ -339,36 +385,60 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
     });
 
     const hasAttachments = attachments.length > 0;
+    const hasAudioAttachment = attachments.some((a) =>
+      String(a?.mimeType || '').toLowerCase().startsWith('audio/')
+    );
     const isMathOrPhysics =
       subject === 'math' ||
       subject === 'physics' ||
       /[=+\-*/^√∫∑|<>]|معادلة|احسب|أوجد|برهن|أثبت|تكامل|تفاضل|مشتق|نهاية|دالة|متتالية|احتمال|أعداد مركبة|لوغاريتم|مثلث|زاوية|جذر|فيزياء|رياضيات|ميكانيك|نيوتن|تسارع|سرعة|طاقة|نابض|احتكاك|ثقل|رد فعل|كهرباء|مكثف|وشيعة|مقاومة|تيار|جهد|نواة|إشعاع|موجة|عزم|ضغط|كثافة|ln\(|sin\(|cos\(|tan\(|lim/i.test(
         currentMessage
       );
+    const isArabicTopic =
+      subject === 'arabic' ||
+      /إعراب|أعرب|بلاغة|استعارة|تشبيه|كناية|مبتدأ|خبر|فاعل|مفعول|مضاف|توكيد|نعت|تمييز|حال|صرف|وزن|عروض|شعر|قصيدة|نحو|تشكيل/.test(
+        currentMessage
+      );
+    const isLanguageTopic =
+      subject === 'languages' ||
+      /grammar|tense|essay|paragraph|translate|traduire|present|past|future|english|french|إنجليزي|انجليزي|فرنسي|ترجم|ترجمة|قواعد الإنجليزية|أزمنة/.test(
+        currentMessage
+      );
+    const isRecitationOrAudio =
+      hasAudioAttachment ||
+      /تسميع|سمّع|حفظ|مراجعة صوتية|اختبر حفظي|نطق|قراءة/.test(currentMessage);
 
-    const systemInstruction = buildSystemInstruction(
+    const systemInstruction = buildSystemInstruction({
       mode,
       subject,
       answerStyle,
-      isMathOrPhysics || hasAttachments
-    );
+      isMathOrPhysics: isMathOrPhysics || (hasAttachments && !hasAudioAttachment && !isArabicTopic && !isLanguageTopic),
+      isArabicTopic,
+      isLanguageTopic,
+      isRecitationOrAudio,
+    });
 
     const isTechnicalPrompt =
       hasAttachments ||
       isMathOrPhysics ||
+      isArabicTopic ||
       answerStyle === 'grade' ||
       /تركيز|كتلة|مول|معايرة|كود|برمج|صحح|اختر|اختيار/.test(currentMessage);
 
-    // Keep fast lite engine by default so responses never stall; use MEDIUM for Physics/Math precision and HIGH on deepThinking
+    // Keep fast lite engine by default so responses never stall; use MEDIUM for Physics/Math/Arabic precision and HIGH on deepThinking
     const primaryModel = requestedModel;
 
     const buildThinkingLevel = (targetModel: string) => {
       if (targetModel === 'gemini-3.5-flash-lite') {
         if (deepThinking) return ThinkingLevel.HIGH;
-        if (isMathOrPhysics || (hasAttachments && (subject === 'math' || subject === 'physics' || subject === 'general'))) {
+        if (
+          isMathOrPhysics ||
+          isArabicTopic ||
+          (hasAttachments && (subject === 'math' || subject === 'physics' || subject === 'arabic' || subject === 'general'))
+        ) {
           return ThinkingLevel.MEDIUM;
         }
-        if (isTechnicalPrompt) return ThinkingLevel.LOW;
+        if (isTechnicalPrompt || isLanguageTopic) return ThinkingLevel.LOW;
         return ThinkingLevel.MINIMAL;
       }
       return deepThinking ? ThinkingLevel.HIGH : isMathOrPhysics ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW;

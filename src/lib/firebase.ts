@@ -30,7 +30,11 @@ import type {
   ChatMessageItem,
   ChatModelId,
   ConversationSummary,
+  FeedbackEntryItem,
+  FeedbackStatus,
+  FeedbackType,
   GroundingSource,
+  PlatformRatingItem,
   SupportChatAttachment,
   SupportChatMessageItem,
   SupportThreadItem,
@@ -150,6 +154,8 @@ export async function syncUserProfile(user: User, preferredModel: ChatModelId = 
         displayName,
         email,
         preferredModel,
+        conversationCount: 0,
+        messageCount: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -162,11 +168,50 @@ export async function syncUserProfile(user: User, preferredModel: ChatModelId = 
         preferredModel: existingData.preferredModel || preferredModel,
         updatedAt: serverTimestamp(),
       };
+      if (typeof existingData.conversationCount !== 'number') {
+        updatePayload.conversationCount = 0;
+      }
+      if (typeof existingData.messageCount !== 'number') {
+        updatePayload.messageCount = 0;
+      }
       if (photoURL) updatePayload.photoURL = photoURL;
       await updateDoc(userRef, updatePayload);
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, userPath);
+  }
+}
+
+export async function syncUserUsageCountsIfNeeded(
+  uid: string,
+  activeConversationCount: number,
+  estimatedUserMessageCount: number
+): Promise<void> {
+  const safeUid = toSafeId(uid);
+  const userRef = doc(db, 'users', safeUid);
+  try {
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    const curConv = typeof data.conversationCount === 'number' ? data.conversationCount : 0;
+    const curMsg = typeof data.messageCount === 'number' ? data.messageCount : 0;
+    const nextConv = Math.max(curConv, Math.min(100000, Math.floor(activeConversationCount)));
+    const nextMsg = Math.max(curMsg, Math.min(1000000, Math.floor(estimatedUserMessageCount)));
+
+    if (
+      typeof data.conversationCount !== 'number' ||
+      typeof data.messageCount !== 'number' ||
+      nextConv > curConv ||
+      nextMsg > curMsg
+    ) {
+      await updateDoc(userRef, {
+        conversationCount: nextConv,
+        messageCount: nextMsg,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-blocking background sync
   }
 }
 
@@ -191,6 +236,14 @@ export async function createConversationDoc(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    try {
+      await updateDoc(doc(db, 'users', toSafeId(uid)), {
+        conversationCount: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Ignore if profile doc hasn't finished initial write
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -261,6 +314,16 @@ export async function saveMessageDoc(
     }
 
     await setDoc(doc(db, 'conversations', safeConvId, 'messages', safeMsgId), payload);
+    if (message.role === 'user') {
+      try {
+        await updateDoc(doc(db, 'users', toSafeId(uid)), {
+          messageCount: increment(1),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore non-critical counter update error
+      }
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -538,6 +601,8 @@ export function subscribeAllUsersAdmin(
           preferredModel: String(data.preferredModel || 'gemini-3.5-flash-lite'),
           preferredSubject:
             typeof data.preferredSubject === 'string' ? data.preferredSubject : undefined,
+          conversationCount: Number(data.conversationCount || 0),
+          messageCount: Number(data.messageCount || 0),
           createdAtMs: parseTimestampMs(data.createdAt),
           updatedAtMs: parseTimestampMs(data.updatedAt),
         };
@@ -808,3 +873,222 @@ export function subscribeSupportThreadMessages(
     }
   );
 }
+
+export async function submitPlatformRating(
+  user: User,
+  rating: number,
+  comment: string
+): Promise<void> {
+  const safeId = toSafeId(user.uid);
+  const path = `platformRatings/${safeId}`;
+  const ref = doc(db, 'platformRatings', safeId);
+  const clampedRating = Math.max(1, Math.min(5, Math.round(rating)));
+  const cleanComment = comment.trim().slice(0, 600);
+  const userName = (user.displayName || user.email?.split('@')[0] || 'طالب').slice(0, 120);
+  const userPhotoURL = user.photoURL ? user.photoURL.slice(0, 500) : undefined;
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      const payload: Record<string, unknown> = {
+        uid: user.uid,
+        userName,
+        rating: clampedRating,
+        comment: cleanComment,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (userPhotoURL) payload.userPhotoURL = userPhotoURL;
+      await setDoc(ref, payload);
+    } else {
+      const patch: Record<string, unknown> = {
+        userName,
+        rating: clampedRating,
+        comment: cleanComment,
+        updatedAt: serverTimestamp(),
+      };
+      if (userPhotoURL) patch.userPhotoURL = userPhotoURL;
+      await updateDoc(ref, patch);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function subscribePlatformRatings(
+  onData: (ratings: PlatformRatingItem[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'platformRatings';
+  const q = query(collection(db, path), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: PlatformRatingItem[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          uid: String(data.uid || d.id),
+          userName: String(data.userName || 'طالب'),
+          userPhotoURL: typeof data.userPhotoURL === 'string' ? data.userPhotoURL : undefined,
+          rating: Math.max(1, Math.min(5, Number(data.rating || 5))),
+          comment: String(data.comment || ''),
+          createdAtMs: parseTimestampMs(data.createdAt),
+          updatedAtMs: parseTimestampMs(data.updatedAt),
+        };
+      });
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function deletePlatformRatingAdmin(ratingId: string): Promise<void> {
+  const safeId = toSafeId(ratingId);
+  const path = `platformRatings/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'platformRatings', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+function mapFeedbackEntryDoc(id: string, data: Record<string, unknown>): FeedbackEntryItem {
+  return {
+    id,
+    ownerId: String(data.ownerId || ''),
+    userName: String(data.userName || 'مستخدم'),
+    userEmail: String(data.userEmail || ''),
+    type: data.type === 'complaint' ? 'complaint' : 'suggestion',
+    subject: String(data.subject || ''),
+    details: String(data.details || ''),
+    status:
+      data.status === 'reviewed' || data.status === 'resolved'
+        ? data.status
+        : 'new',
+    adminNote: String(data.adminNote || ''),
+    createdAtMs: parseTimestampMs(data.createdAt),
+    updatedAtMs: parseTimestampMs(data.updatedAt),
+  };
+}
+
+export async function createFeedbackEntry(
+  user: User,
+  input: {
+    type: FeedbackType;
+    subject: string;
+    details: string;
+  }
+): Promise<string> {
+  const safeId = toSafeId(`fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const path = `feedbackEntries/${safeId}`;
+  try {
+    const userName = (user.displayName || user.email?.split('@')[0] || 'طالب').slice(0, 120);
+    const userEmail = (user.email || '').slice(0, 200);
+    await setDoc(doc(db, 'feedbackEntries', safeId), {
+      ownerId: user.uid,
+      userName,
+      userEmail,
+      type: input.type,
+      subject: input.subject.trim().slice(0, 160),
+      details: input.details.trim().slice(0, 2500),
+      status: 'new',
+      adminNote: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return safeId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeUserFeedbackEntries(
+  uid: string,
+  onData: (entries: FeedbackEntryItem[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'feedbackEntries';
+  const q = query(
+    collection(db, path),
+    where('ownerId', '==', uid),
+    limit(50)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => mapFeedbackEntryDoc(d.id, d.data()));
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeAllFeedbackEntriesAdmin(
+  onData: (entries: FeedbackEntryItem[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'feedbackEntries';
+  const q = query(collection(db, path), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => mapFeedbackEntryDoc(d.id, d.data()));
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function updateFeedbackEntryAdmin(
+  entryId: string,
+  status: FeedbackStatus,
+  adminNote: string
+): Promise<void> {
+  const safeId = toSafeId(entryId);
+  const path = `feedbackEntries/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'feedbackEntries', safeId), {
+      status,
+      adminNote: adminNote.trim().slice(0, 1500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteFeedbackEntryAdmin(entryId: string): Promise<void> {
+  const safeId = toSafeId(entryId);
+  const path = `feedbackEntries/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'feedbackEntries', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+

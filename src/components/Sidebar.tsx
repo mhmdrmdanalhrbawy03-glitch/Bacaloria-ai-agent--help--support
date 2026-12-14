@@ -12,12 +12,14 @@ import {
   LogIn,
   LogOut,
   MessageSquare,
+  MessageSquarePlus,
   Pencil,
   Plus,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -28,6 +30,8 @@ export type SidebarTab =
   | 'files'
   | 'docs'
   | 'features'
+  | 'ratings'
+  | 'feedback'
   | 'faq'
   | 'support'
   | 'admin'
@@ -106,6 +110,8 @@ export function Sidebar({
     { id: 'files', label: 'ملفاتي والوسائط', icon: FolderOpen },
     { id: 'docs', label: 'مواد البكالوريا', icon: FileText },
     { id: 'features', label: 'المميزات', icon: Sparkles },
+    { id: 'ratings', label: 'تقييم المنصة', icon: Star },
+    { id: 'feedback', label: 'الاقتراحات والشكاوي', icon: MessageSquarePlus },
     { id: 'faq', label: 'الأسئلة الشائعة', icon: HelpCircle },
     { id: 'support', label: 'الدعم الفني', icon: LifeBuoy },
     ...(isAdmin ? [{ id: 'admin' as SidebarTab, label: 'لوحة تحكم الإدارة', icon: ShieldCheck }] : []),
