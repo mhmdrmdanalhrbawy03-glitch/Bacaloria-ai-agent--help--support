@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://bacaloria-ai-agent-help-support.vercel.app/sitemap.xml
