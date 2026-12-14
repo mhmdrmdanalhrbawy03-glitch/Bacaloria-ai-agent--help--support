@@ -123,23 +123,28 @@ export function Sidebar({
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-950/40 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-950/45 backdrop-blur-[1px] xl:hidden"
           onClick={onClose}
           aria-hidden="true"
         />
       )}
 
       <aside
-        className={`fixed inset-y-0 right-0 z-40 w-68 bg-white dark:bg-[#11162A] border-l border-indigo-100 dark:border-slate-800/80 flex flex-col transition-transform duration-200 ease-out lg:static lg:translate-x-0 shrink-0 ${
-          isOpen ? 'translate-x-0' : 'translate-x-full lg:hidden'
+        className={`fixed inset-y-0 right-0 z-40 w-72 bg-white dark:bg-[#11162A] border-l border-indigo-100 dark:border-slate-800/80 flex flex-col transition-transform duration-200 ease-out xl:static xl:translate-x-0 shrink-0 shadow-2xl xl:shadow-none ${
+          isOpen ? 'translate-x-0' : 'translate-x-full xl:hidden'
         }`}
       >
-        <div className="p-3.5 border-b border-indigo-100/80 dark:border-slate-800 flex items-center justify-between lg:hidden">
-          <span className="font-bold text-base text-slate-900 dark:text-slate-100">مُعِين AI</span>
+        <div className="p-3.5 border-b border-indigo-100/80 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#5028E0] to-[#744BF7] text-white flex items-center justify-center text-xs font-bold">
+              م
+            </span>
+            <span className="font-bold text-base text-slate-900 dark:text-slate-100">مُعِين AI</span>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-indigo-50 dark:hover:bg-slate-800"
+            className="p-2 rounded-lg text-slate-500 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors"
             aria-label="إغلاق القائمة"
           >
             <X className="w-5 h-5" />
@@ -170,11 +175,11 @@ export function Sidebar({
                   type="button"
                   onClick={() => {
                     onSelectTab(item.id);
-                    if (window.innerWidth < 1024 && item.id !== 'history') {
+                    if (window.innerWidth < 1280 && item.id !== 'history') {
                       onClose();
                     }
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs sm:text-[13px] font-medium transition-colors whitespace-nowrap ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-medium transition-colors whitespace-nowrap ${
                     isActive
                       ? 'bg-[#EEF0FF] dark:bg-indigo-950/70 text-[#5028E0] dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70 font-semibold'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
@@ -305,7 +310,7 @@ export function Sidebar({
                           </div>
                         </button>
 
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+                        <div className="flex items-center gap-0.5 opacity-80 xl:opacity-0 xl:group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                           <button
                             type="button"
                             onClick={() => {

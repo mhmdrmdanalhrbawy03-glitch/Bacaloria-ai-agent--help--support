@@ -9,6 +9,8 @@ import {
 } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  ArrowLeft,
+  Bell,
   BookOpen,
   Brain,
   CheckCircle2,
@@ -18,8 +20,11 @@ import {
   Film,
   Globe,
   GraduationCap,
+  HelpCircle,
+  Home,
   Image as ImageIcon,
-  Languages,
+  LayoutGrid,
+  LifeBuoy,
   Lightbulb,
   Loader2,
   LogIn,
@@ -29,19 +34,17 @@ import {
   Mic,
   Moon,
   Paperclip,
-  PenLine,
   Plus,
   RotateCcw,
   Send,
+  Settings,
   ShieldCheck,
   Sparkles,
   Square,
   Star,
   Sun,
   User as UserIcon,
-  Volume2,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   auth,
@@ -91,6 +94,12 @@ import {
   RatingsFullPage,
   SupportFullPage,
 } from './components/WorkspacePages';
+import {
+  BooksArtwork,
+  HeadphonesArtwork,
+  PdfDocumentArtwork,
+  StopwatchArtwork,
+} from './components/FeatureCardArtwork';
 
 const HERO_IMAGE_URL = '/src/assets/images/hero_ai_tutor_banner_1797190838475.jpg';
 
@@ -170,13 +179,28 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function inferAttachmentMime(file: File): string {
+  if (file.type && file.type !== 'application/octet-stream') return file.type;
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.pdf')) return 'application/pdf';
+  if (name.endsWith('.png')) return 'image/png';
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+  if (name.endsWith('.webp')) return 'image/webp';
+  if (name.endsWith('.mp4')) return 'video/mp4';
+  if (name.endsWith('.webm')) return 'video/webm';
+  if (name.endsWith('.mp3')) return 'audio/mpeg';
+  if (name.endsWith('.wav')) return 'audio/wav';
+  if (name.endsWith('.ogg')) return 'audio/ogg';
+  return 'text/plain';
+}
+
 async function compressImageIfNeeded(file: File): Promise<{ base64: string; mimeType: string; sizeBytes: number; previewUrl: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('تعذر قراءة الصورة.'));
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
-      if (file.size <= 1.8 * 1024 * 1024) {
+      if (file.size <= 1.0 * 1024 * 1024) {
         const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
         resolve({
           base64,
@@ -193,7 +217,7 @@ async function compressImageIfNeeded(file: File): Promise<{ base64: string; mime
         resolve({ base64, mimeType: file.type || 'image/jpeg', sizeBytes: file.size, previewUrl: dataUrl });
       };
       img.onload = () => {
-        const maxDim = 2048;
+        const maxDim = 1600;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           if (width > height) {
@@ -214,8 +238,12 @@ async function compressImageIfNeeded(file: File): Promise<{ base64: string; mime
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        const compressedUrl = canvas.toDataURL('image/jpeg', 0.86);
-        const compressedBase64 = compressedUrl.split(',')[1] || '';
+        let compressedUrl = canvas.toDataURL('image/jpeg', 0.82);
+        let compressedBase64 = compressedUrl.split(',')[1] || '';
+        if (compressedBase64.length > 1.8 * 1024 * 1024) {
+          compressedUrl = canvas.toDataURL('image/jpeg', 0.72);
+          compressedBase64 = compressedUrl.split(',')[1] || '';
+        }
         const estBytes = Math.round((compressedBase64.length * 3) / 4);
         resolve({
           base64: compressedBase64,
@@ -239,8 +267,9 @@ export default function App() {
     }
   });
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<SidebarTab>('home');
+  const [openHeaderMenu, setOpenHeaderMenu] = useState<'tools' | 'articles' | 'more' | null>(null);
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -288,6 +317,8 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const headerMenusRef = useRef<HTMLDivElement | null>(null);
+  const quickConvsRef = useRef<HTMLDivElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastRequestRef = useRef<{ prompt: string; attachments: LocalAttachment[] } | null>(null);
   const syncedUsageRef = useRef<string>('');
@@ -311,10 +342,28 @@ export default function App() {
   }, [darkMode]);
 
   useEffect(() => {
-    if (window.innerWidth < 1024) {
-      setSidebarOpen(false);
-    }
-  }, []);
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (openHeaderMenu && headerMenusRef.current && !headerMenusRef.current.contains(target)) {
+        setOpenHeaderMenu(null);
+      }
+      if (showQuickConvsMenu && quickConvsRef.current && !quickConvsRef.current.contains(target)) {
+        setShowQuickConvsMenu(false);
+      }
+    };
+    const handleEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenHeaderMenu(null);
+        setShowQuickConvsMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [openHeaderMenu, showQuickConvsMenu]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -524,7 +573,7 @@ export default function App() {
         continue;
       }
 
-      const mime = file.type || 'text/plain';
+      const mime = inferAttachmentMime(file);
       if (mime.startsWith('image/')) {
         try {
           const compressed = await compressImageIfNeeded(file);
@@ -629,6 +678,12 @@ export default function App() {
 
     if (isGuestLimitReached) {
       setShowAuthGateModal(true);
+      return;
+    }
+
+    const totalBase64Bytes = currentAttachments.reduce((sum, a) => sum + a.data.length, 0);
+    if (totalBase64Bytes > 4.2 * 1024 * 1024) {
+      setErrorBanner('حجم الملفات المرفقة يتجاوز سعة الإرسال السريع (الحد الأقصى ~3 ميجابايت للمرفقات معاً). قلّل حجم الفيديو أو عدد الصور.');
       return;
     }
 
@@ -927,9 +982,30 @@ export default function App() {
       ? (platformRatings.reduce((acc, r) => acc + r.rating, 0) / platformRatings.length).toFixed(1)
       : null;
 
+  const hasSupportAlert = Boolean(userSupportThread?.unreadByUser);
+  const hasAdminAlert = Boolean(
+    isAdmin &&
+      (adminSupportThreads.some((t) => t.unreadByAdmin) ||
+        adminFeedbackEntries.some((f) => f.status === 'new'))
+  );
+  const hasNotificationAlert = hasSupportAlert || hasAdminAlert;
+
+  const isActiveChat = activeTab === 'home' && messages.length > 0;
+  const isDesktopFullHeightTab = activeTab === 'support' || activeTab === 'admin';
+  const shellHeightClass = isActiveChat
+    ? 'h-[100dvh] overflow-hidden'
+    : isDesktopFullHeightTab
+      ? 'min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden'
+      : 'min-h-[100dvh] overflow-x-clip';
+
+  const navigateFromHeader = (tab: SidebarTab) => {
+    setActiveTab(tab);
+    setOpenHeaderMenu(null);
+  };
+
   return (
     <div
-      className="h-screen w-full flex flex-col bg-[#F3F4FA] dark:bg-[#090D1B] text-slate-900 dark:text-slate-100 overflow-hidden"
+      className={`${shellHeightClass} w-full flex flex-col bg-[#F3F4FA] dark:bg-[#090D1B] text-slate-900 dark:text-slate-100`}
       dir="rtl"
       onDragOver={(e) => {
         e.preventDefault();
@@ -942,186 +1018,359 @@ export default function App() {
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/*,video/*,audio/*,application/pdf,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css"
+        accept="image/*,video/*,audio/*,application/pdf,.txt,.md,.csv,.json,.py,.js,.jsx,.ts,.tsx,.cpp,.c,.h,.java,.sql,.html,.css,.yaml,.yml,.log"
         onChange={handleFileChange}
         className="hidden"
       />
 
       {isDragging && (
-        <div className="fixed inset-0 z-50 bg-indigo-950/30 backdrop-blur-[2px] border-2 border-dashed border-[#5028E0] flex items-center justify-center pointer-events-none">
+        <div className="fixed inset-0 z-50 bg-indigo-950/35 backdrop-blur-[2px] border-2 border-dashed border-[#5028E0] flex items-center justify-center pointer-events-none">
           <div className="bg-white dark:bg-slate-900 px-6 py-4 rounded-2xl border border-indigo-200 dark:border-indigo-800 text-sm font-semibold text-[#5028E0] dark:text-indigo-300 shadow-lg">
             أفلت الصور أو الفيديوهات أو ملفات PDF أو التسجيلات الصوتية هنا
           </div>
         </div>
       )}
 
-      {/* Top Header Bar (3-Zone Contract) */}
-      <header className="h-16 shrink-0 bg-white/95 dark:bg-[#11162A]/95 border-b border-indigo-100 dark:border-slate-800/90 px-4 sm:px-6 flex items-center justify-between gap-4 backdrop-blur z-20">
-        {/* Zone 1: Always-Visible 3-Bar Drawer Toggle + Brand Wordmark */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((v) => !v)}
-            className="p-2 rounded-xl border border-indigo-100 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-[#5028E0] transition-colors"
-            aria-label="قائمة المحادثات والأقسام"
-            title="عرض أو إخفاء قائمة المحادثات"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('home')}
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
-          >
-            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#5028E0] to-[#744BF7] text-white flex items-center justify-center shadow-xs">
-              <Brain className="w-5 h-5" />
-            </span>
-            <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-              مُعِين AI
-            </span>
-          </button>
-        </div>
-
-        {/* Zone 2: Clean Single-Line Nav Links */}
-        <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-slate-600 dark:text-slate-300">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('home');
-              setMode('baccalaureate');
-            }}
-            className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-              activeTab === 'home'
-                ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
-                : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
-            }`}
-          >
-            الرئيسية
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('features')}
-            className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-              activeTab === 'features'
-                ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
-                : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
-            }`}
-          >
-            المميزات
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('ratings')}
-            className={`py-1 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-              activeTab === 'ratings'
-                ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
-                : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
-            }`}
-          >
-            <span>التقييمات</span>
-            {avgPlatformRating && (
-              <span className="text-[11px] font-bold text-amber-500 tabular-nums">
-                {avgPlatformRating}★
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('feedback')}
-            className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-              activeTab === 'feedback'
-                ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
-                : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
-            }`}
-          >
-            الاقتراحات والشكاوي
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('faq')}
-            className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-              activeTab === 'faq'
-                ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
-                : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
-            }`}
-          >
-            الأسئلة الشائعة
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('support')}
-            className={`py-1 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-              activeTab === 'support'
-                ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
-                : 'border-transparent hover:text-[#5028E0] dark:hover:text-indigo-300'
-            }`}
-          >
-            <span>الدعم</span>
-            {userSupportThread?.unreadByUser && (
-              <span className="w-2 h-2 rounded-full bg-rose-500" title="لديك رد جديد من الدعم" />
-            )}
-          </button>
-          {isAdmin && (
+      {/* Cosmic Royal Top Header Bar matching Mockup */}
+      <header className="sticky top-0 z-30 shrink-0 bg-gradient-to-l from-[#100938] via-[#1B1254] to-[#241670] text-white border-b border-white/10 shadow-md">
+        <div className="max-w-[1440px] mx-auto h-16 px-3 sm:px-6 flex items-center justify-between gap-3">
+          {/* Zone 1: 3-Bar Sidebar Drawer Toggle + Cosmic Brand Mark */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
-              onClick={() => setActiveTab('admin')}
-              className={`py-1 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                activeTab === 'admin'
-                  ? 'border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
-                  : 'border-transparent text-[#5028E0] dark:text-indigo-300 hover:opacity-80'
+              onClick={() => setSidebarOpen((v) => !v)}
+              className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors"
+              aria-label="قائمة المحادثات والأقسام"
+              title="عرض أو إخفاء قائمة المحادثات"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('home');
+                setOpenHeaderMenu(null);
+              }}
+              className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
+            >
+              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#6B46F6] to-[#38BDF8] text-white flex items-center justify-center shadow-[0_0_16px_rgba(91,46,255,0.45)]">
+                <Sparkles className="w-5 h-5" />
+              </span>
+              <div className="text-right leading-tight">
+                <span className="text-base sm:text-lg font-extrabold tracking-tight text-white block">
+                  مُعِين AI
+                </span>
+                <span className="hidden sm:block text-[10px] text-indigo-200/80 font-medium">
+                  مساعدك الذكي المجاني
+                </span>
+              </div>
+            </button>
+          </div>
+
+          {/* Zone 2: Mockup Cosmic Navigation & Interactive Dropdowns (Desktop & Large Tablets) */}
+          <nav
+            ref={headerMenusRef}
+            className="hidden lg:flex items-center gap-2.5 text-sm font-semibold"
+            aria-label="التنقل الرئيسي"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('home');
+                setMode('baccalaureate');
+                setOpenHeaderMenu(null);
+              }}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full transition-all whitespace-nowrap shrink-0 ${
+                activeTab === 'home'
+                  ? 'bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] text-white shadow-[0_0_18px_rgba(126,82,255,0.55)] border border-white/20'
+                  : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>لوحة الإدارة</span>
-              {adminSupportThreads.some((t) => t.unreadByAdmin) && (
-                <span className="w-2 h-2 rounded-full bg-rose-500" title="رسائل دعم جديدة" />
-              )}
+              <Home className="w-4 h-4" />
+              <span>الرئيسية</span>
             </button>
-          )}
-        </nav>
 
-        {/* Zone 3: Theme Toggle + Primary Account CTA */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setDarkMode((v) => !v)}
-            className="w-9 h-9 rounded-full border border-indigo-100 dark:border-slate-700 bg-[#F4F5FB] dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-[#5028E0] flex items-center justify-center transition-colors"
-            aria-label={darkMode ? 'الوضع الفاتح' : 'الوضع الداكن'}
-            title={darkMode ? 'الوضع الفاتح' : 'الوضع الداكن'}
-          >
-            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
+            {/* Dropdown 1: الأدوات */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenHeaderMenu((m) => (m === 'tools' ? null : 'tools'))}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
+                  openHeaderMenu === 'tools' || activeTab === 'features' || activeTab === 'files' || activeTab === 'settings'
+                    ? 'bg-white/15 text-white'
+                    : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4 text-sky-300" />
+                <span>الأدوات</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openHeaderMenu === 'tools' ? 'rotate-180' : ''}`} />
+              </button>
 
-          {user ? (
+              {openHeaderMenu === 'tools' && (
+                <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl bg-white dark:bg-[#141A33] text-slate-800 dark:text-slate-100 border border-indigo-100 dark:border-slate-700 shadow-2xl p-2 z-50 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => navigateFromHeader('features')}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <Sparkles className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                    <span>جميع مميزات مُعِين AI</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateFromHeader('docs')}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <GraduationCap className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                    <span>دليل مواد البكالوريا</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateFromHeader('files')}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <FileText className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                    <span>ملفاتي والوسائط</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateFromHeader('settings')}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <Settings className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                    <span>إعدادات الذكاء الاصطناعي</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Dropdown 2: المقالات والأسئلة */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenHeaderMenu((m) => (m === 'articles' ? null : 'articles'))}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
+                  openHeaderMenu === 'articles' || activeTab === 'faq' || activeTab === 'docs'
+                    ? 'bg-white/15 text-white'
+                    : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <BookOpen className="w-4 h-4 text-indigo-300" />
+                <span>المقالات والأسئلة</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openHeaderMenu === 'articles' ? 'rotate-180' : ''}`} />
+              </button>
+
+              {openHeaderMenu === 'articles' && (
+                <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl bg-white dark:bg-[#141A33] text-slate-800 dark:text-slate-100 border border-indigo-100 dark:border-slate-700 shadow-2xl p-2 z-50 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => navigateFromHeader('faq')}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <HelpCircle className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                    <span>الأسئلة الشائعة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubject('math');
+                      navigateFromHeader('home');
+                    }}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <Brain className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                    <span>الرياضيات والفيزياء خطوة بخطوة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubject('arabic');
+                      navigateFromHeader('home');
+                    }}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <BookOpen className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                    <span>العربية والإنجليزية والقواعد</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Dropdown 3: المزيد (التقييمات، الاقتراحات والشكاوي، الدعم، لوحة الإدارة) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenHeaderMenu((m) => (m === 'more' ? null : 'more'))}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
+                  openHeaderMenu === 'more' ||
+                  activeTab === 'ratings' ||
+                  activeTab === 'feedback' ||
+                  activeTab === 'support' ||
+                  activeTab === 'admin'
+                    ? 'bg-white/15 text-white'
+                    : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <span>المزيد</span>
+                {avgPlatformRating && (
+                  <span className="text-[11px] font-bold text-amber-300 tabular-nums">
+                    {avgPlatformRating}★
+                  </span>
+                )}
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openHeaderMenu === 'more' ? 'rotate-180' : ''}`} />
+              </button>
+
+              {openHeaderMenu === 'more' && (
+                <div className="absolute right-0 top-full mt-2 w-64 rounded-2xl bg-white dark:bg-[#141A33] text-slate-800 dark:text-slate-100 border border-indigo-100 dark:border-slate-700 shadow-2xl p-2 z-50 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => navigateFromHeader('ratings')}
+                    className="w-full text-right flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Star className="w-4 h-4 text-amber-500" />
+                      <span>تقييم المنصة</span>
+                    </span>
+                    {avgPlatformRating && (
+                      <span className="text-[11px] text-amber-600 dark:text-amber-300 tabular-nums font-bold">
+                        {avgPlatformRating} ★
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateFromHeader('feedback')}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <MessageSquarePlus className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                    <span>الاقتراحات والشكاوي</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateFromHeader('support')}
+                    className="w-full text-right flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <LifeBuoy className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                      <span>الدعم الفني المباشر</span>
+                    </span>
+                    {hasSupportAlert && <span className="w-2 h-2 rounded-full bg-rose-500" />}
+                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => navigateFromHeader('admin')}
+                      className="w-full text-right flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-300 text-xs font-bold"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>لوحة تحكم الإدارة</span>
+                      </span>
+                      {hasAdminAlert && <span className="w-2 h-2 rounded-full bg-rose-500" />}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </nav>
+
+          {/* Zone 3: Wired Notification Bell + Dark-Glass Theme & Account Capsule */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => setActiveTab(isAdmin ? 'admin' : 'settings')}
-              className="inline-flex items-center gap-2 pl-3.5 pr-1.5 py-1.5 rounded-full bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0 shadow-xs"
+              onClick={() => {
+                setOpenHeaderMenu(null);
+                setActiveTab(hasAdminAlert ? 'admin' : 'support');
+              }}
+              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors"
+              aria-label={hasNotificationAlert ? 'لديك إشعار جديد في الدعم الفني' : 'إشعارات الدعم الفني'}
+              title={hasNotificationAlert ? 'لديك رسالة أو رد جديد في الدعم الفني' : 'الدعم الفني المباشر'}
             >
-              {user.photoURL ? (
-                <img
-                  src={user.photoURL}
-                  alt={user.displayName || 'حسابي'}
-                  referrerPolicy="no-referrer"
-                  className="w-6 h-6 rounded-full object-cover"
-                />
+              <Bell className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+              {hasNotificationAlert && (
+                <span className="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#1B1254]" />
+              )}
+            </button>
+
+            <div className="flex items-center gap-1 p-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-xs">
+              <button
+                type="button"
+                onClick={() => setDarkMode((v) => !v)}
+                className="w-8 h-8 rounded-full hover:bg-white/15 text-amber-300 flex items-center justify-center transition-colors"
+                aria-label={darkMode ? 'الوضع الفاتح' : 'الوضع الداكن'}
+                title={darkMode ? 'الوضع الفاتح' : 'الوضع الداكن'}
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4 text-indigo-100" />}
+              </button>
+
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab(isAdmin ? 'admin' : 'settings')}
+                  className="inline-flex items-center gap-2 pl-3 pr-1 py-1 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] hover:brightness-110 text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0"
+                >
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || 'حسابي'}
+                      referrerPolicy="no-referrer"
+                      className="w-6 h-6 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center">
+                      <UserIcon className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                  <span>{isAdmin ? 'الإدارة' : 'حسابي'}</span>
+                </button>
               ) : (
-                <UserIcon className="w-4 h-4" />
+                <button
+                  type="button"
+                  onClick={handleSignIn}
+                  disabled={isSigningIn}
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] hover:brightness-110 text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>{isSigningIn ? 'دخول...' : 'حسابي'}</span>
+                </button>
               )}
-              <span>{isAdmin ? 'لوحة الإدارة' : 'حسابي'}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleSignIn}
-              disabled={isSigningIn}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:from-[#4320C7] hover:to-[#5B35EB] text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0 shadow-xs disabled:opacity-60"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>{isSigningIn ? 'جاري الدخول...' : 'حسابي'}</span>
-            </button>
-          )}
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile & Tablet Single-Row Quick Navigation Bar (< 1024px) */}
+        <div className="lg:hidden border-t border-white/10 bg-[#150D42]/95 px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
+          {(
+            [
+              { id: 'home', label: 'الرئيسية' },
+              { id: 'features', label: 'المميزات' },
+              { id: 'docs', label: 'المواد' },
+              { id: 'ratings', label: avgPlatformRating ? `التقييمات (${avgPlatformRating}★)` : 'التقييمات' },
+              { id: 'feedback', label: 'الشكاوي' },
+              { id: 'faq', label: 'الأسئلة' },
+              { id: 'support', label: hasSupportAlert ? 'الدعم ●' : 'الدعم' },
+              ...(isAdmin
+                ? [{ id: 'admin' as SidebarTab, label: hasAdminAlert ? 'الإدارة ●' : 'الإدارة' }]
+                : []),
+            ] as { id: SidebarTab; label: string }[]
+          ).map((nav) => {
+            const active = activeTab === nav.id;
+            return (
+              <button
+                key={nav.id}
+                type="button"
+                onClick={() => setActiveTab(nav.id)}
+                className={`px-3 py-1.5 rounded-full whitespace-nowrap shrink-0 font-semibold transition-colors ${
+                  active
+                    ? 'bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] text-white shadow-xs'
+                    : 'text-indigo-100/85 hover:bg-white/10'
+                }`}
+              >
+                {nav.label}
+              </button>
+            );
+          })}
         </div>
       </header>
 
@@ -1145,8 +1394,8 @@ export default function App() {
           onRenameConversation={handleRenameConversation}
         />
 
-        <div className="flex-1 flex min-w-0 min-h-0 p-3 sm:p-4 gap-4 overflow-hidden">
-          <main className="flex-1 flex flex-col min-w-0 min-h-0 gap-3.5 overflow-hidden">
+        <div className="flex-1 flex min-w-0 min-h-0 p-2.5 sm:p-4 gap-4">
+          <main className="flex-1 flex flex-col min-w-0 min-h-0 gap-3.5">
             {activeTab === 'features' ? (
               <FeaturesFullPage
                 onGoToChat={(m) => {
@@ -1403,32 +1652,32 @@ export default function App() {
               </div>
             ) : (
               <>
-                {/* Hero Banner Card */}
+                {/* Cosmic Hero Banner Card matching Mockup */}
                 {messages.length === 0 && (
-                  <section className="relative shrink-0 rounded-2xl overflow-hidden bg-gradient-to-l from-[#3D1CC4] via-[#5430E6] to-[#6D47F5] text-white shadow-sm">
+                  <section className="relative shrink-0 rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-l from-[#120A3A] via-[#211564] to-[#1D2D8F] text-white shadow-lg border border-indigo-900/40">
                     <img
                       src={HERO_IMAGE_URL}
                       alt="مساعد الذكاء الاصطناعي"
                       referrerPolicy="no-referrer"
-                      className="absolute inset-0 w-full h-full object-cover object-left opacity-85 pointer-events-none select-none"
+                      className="absolute inset-0 w-full h-full object-cover object-left opacity-30 sm:opacity-75 md:opacity-90 pointer-events-none select-none"
                     />
                     <div
-                      className="absolute inset-0 bg-gradient-to-l from-[#2E11A5]/95 via-[#4320C7]/85 to-transparent pointer-events-none"
+                      className="absolute inset-0 bg-gradient-to-l from-[#120A3A]/95 via-[#1F1461]/85 to-[#1B2270]/30 pointer-events-none"
                       aria-hidden="true"
                     />
 
-                    <div className="relative z-10 p-5 sm:p-6 lg:pl-[34%] space-y-3.5">
-                      <div className="space-y-1">
-                        <h1 className="text-2xl sm:text-3xl font-bold leading-snug text-balance">
-                          مساعدك الذكي في كل وقت
+                    <div className="relative z-10 p-5 sm:p-8 md:pl-[36%] lg:pl-[38%] space-y-4">
+                      <div className="space-y-1.5">
+                        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-tight text-balance">
+                          مساعدك الذكي <span className="text-sky-300">في كل وقت</span>
                         </h1>
-                        <p className="text-xs sm:text-sm text-indigo-100/95">
-                          اسأل .. احصل على إجابات دقيقة ومجانية 100% .. وحل أسئلة البكالوريا بسهولة
+                        <p className="text-xs sm:text-sm text-indigo-100/95 leading-relaxed max-w-xl">
+                          اسأل .. احصل على إجابات دقيقة ومجانية 100% .. وحل جميع أسئلتك بسهولة تامة
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2 bg-white rounded-full p-1.5 pr-4 shadow-md max-w-xl">
-                        <Sparkles className="w-4 h-4 text-[#5028E0] shrink-0" />
+                      <div className="flex items-center gap-2 bg-white rounded-full p-1.5 pr-4 shadow-xl max-w-xl border border-white/60">
+                        <Sparkles className="w-4 h-4 text-[#5B2EFF] shrink-0" />
                         <input
                           type="text"
                           value={heroPrompt}
@@ -1440,12 +1689,12 @@ export default function App() {
                             }
                           }}
                           placeholder="اكتب سؤالك هنا..."
-                          className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                          className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none py-1.5"
                         />
                         <button
                           type="button"
                           onClick={handleHeroSubmit}
-                          className="w-9 h-9 rounded-full bg-gradient-to-l from-[#5028E0] to-[#744BF7] hover:from-[#4320C7] hover:to-[#5B35EB] text-white flex items-center justify-center shrink-0 transition-transform active:scale-95"
+                          className="w-10 h-10 rounded-full bg-gradient-to-l from-[#5028E0] to-[#744BF7] hover:from-[#4320C7] hover:to-[#5B35EB] text-white flex items-center justify-center shrink-0 transition-transform active:scale-95 shadow-md"
                           aria-label="إرسال السؤال"
                         >
                           <Send className="w-4 h-4" />
@@ -1456,49 +1705,59 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => openPickerWithAccept('image/*')}
-                          className="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-medium transition-colors whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1454]/75 hover:bg-[#5B2EFF]/85 border border-white/25 text-white text-xs font-semibold transition-colors whitespace-nowrap backdrop-blur-xs"
                         >
-                          حل تمرين من صورة
+                          <ImageIcon className="w-3.5 h-3.5 text-sky-300" />
+                          <span>حل تمرين من صورة</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => {
-                            setAnswerStyle('grade');
+                            setAnswerStyle('solve');
+                            setInputText('اشرح لي الدرس التالي بأسلوب مبسط مع أمثلة: ');
                             textareaRef.current?.focus();
                           }}
-                          className="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-medium transition-colors whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1454]/75 hover:bg-[#5B2EFF]/85 border border-white/25 text-white text-xs font-semibold transition-colors whitespace-nowrap backdrop-blur-xs"
                         >
-                          صحّح إجابتي الآن
+                          <BookOpen className="w-3.5 h-3.5 text-indigo-300" />
+                          <span>شرح أي درس</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            void handleSend('اشرح لي أهم أفكار الدوال الأسية واللوغاريتمية للبكالوريا بأسلوب مبسط وسريع.')
-                          }
-                          className="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-medium transition-colors whitespace-nowrap"
+                          onClick={() => {
+                            setAnswerStyle('simplify');
+                            setInputText('لخّص النص التالي في نقاط واضحة ومرتبة:\n');
+                            textareaRef.current?.focus();
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1454]/75 hover:bg-[#5B2EFF]/85 border border-white/25 text-white text-xs font-semibold transition-colors whitespace-nowrap backdrop-blur-xs"
                         >
-                          اشرح لي درساً صعباً
+                          <Lightbulb className="w-3.5 h-3.5 text-amber-300" />
+                          <span>تلخيص نص طويل</span>
                         </button>
                       </div>
                     </div>
                   </section>
                 )}
 
-                {/* Main Interactive Chat Container */}
-                <section className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-xs">
-                  {/* Compact 3-Bar Switcher, Subject & Answer-Style Control Strip */}
-                  <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-indigo-100/80 dark:border-slate-800 bg-[#FAFBFD] dark:bg-[#0E1325] flex flex-wrap items-center justify-between gap-2 text-xs">
+                {/* Main Interactive Workspace Card */}
+                <section
+                  className={`flex-1 flex flex-col bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 shadow-sm ${
+                    isActiveChat ? 'min-h-0 overflow-hidden' : ''
+                  }`}
+                >
+                  {/* Elevated Control Toolbar matching Mockup */}
+                  <div className="shrink-0 px-3 sm:px-5 py-3 border-b border-indigo-100/80 dark:border-slate-800 bg-[#FAFBFD] dark:bg-[#0E1325] rounded-t-2xl sm:rounded-t-3xl flex flex-wrap items-center justify-between gap-2.5 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
                       {/* 3-Bar Conversations Quick Switcher inside Chat */}
-                      <div className="relative">
+                      <div ref={quickConvsRef} className="relative">
                         <button
                           type="button"
                           onClick={() => setShowQuickConvsMenu((v) => !v)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 hover:border-[#5028E0] text-slate-700 dark:text-slate-200 font-semibold transition-colors whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 hover:border-[#5028E0] text-slate-800 dark:text-slate-100 font-bold transition-colors whitespace-nowrap shadow-2xs"
                           title="التنقل بين المحادثات (3 شرط)"
                           aria-label="التنقل بين المحادثات"
                         >
-                          <Menu className="w-3.5 h-3.5 text-[#5028E0] dark:text-indigo-300" />
+                          <Menu className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
                           <span>المحادثات</span>
                           {user && conversations.length > 0 && (
                             <span className="text-[11px] text-[#5028E0] dark:text-indigo-300 tabular-nums">
@@ -1508,7 +1767,7 @@ export default function App() {
                         </button>
 
                         {showQuickConvsMenu && (
-                          <div className="absolute right-0 top-full mt-1.5 w-72 max-h-80 overflow-y-auto rounded-2xl bg-white dark:bg-[#141A33] border border-indigo-200 dark:border-slate-700 shadow-xl z-40 p-2 space-y-1.5">
+                          <div className="absolute right-0 top-full mt-2 w-72 max-h-80 overflow-y-auto rounded-2xl bg-white dark:bg-[#141A33] border border-indigo-200 dark:border-slate-700 shadow-2xl z-50 p-2 space-y-1.5">
                             <div className="flex items-center justify-between gap-2 px-2 py-1 border-b border-indigo-100 dark:border-slate-800">
                               <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
                                 التنقل السريع بين المحادثات
@@ -1580,7 +1839,7 @@ export default function App() {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800">
+                      <div className="flex max-w-full overflow-x-auto no-scrollbar items-center gap-1 p-1 rounded-xl bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800">
                         {ANSWER_STYLE_OPTIONS.map((opt) => {
                           const Icon = opt.icon;
                           const active = answerStyle === opt.id;
@@ -1589,10 +1848,10 @@ export default function App() {
                               key={opt.id}
                               type="button"
                               onClick={() => setAnswerStyle(opt.id)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-all whitespace-nowrap shrink-0 ${
                                 active
-                                  ? 'bg-white dark:bg-slate-800 text-[#5028E0] dark:text-indigo-300 shadow-xs'
-                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                                  ? 'bg-gradient-to-l from-[#5028E0] to-[#6B46F6] text-white shadow-xs'
+                                  : 'text-slate-600 dark:text-slate-300 hover:text-[#5028E0] dark:hover:text-indigo-300'
                               }`}
                             >
                               <Icon className="w-3.5 h-3.5" />
@@ -1608,7 +1867,7 @@ export default function App() {
                             value={subject}
                             onChange={(e) => setSubject(e.target.value as BaccalaureateSubject)}
                             aria-label="اختيار المادة"
-                            className="appearance-none pl-6 pr-2.5 py-1 rounded-lg bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                            className="appearance-none pl-7 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/30 shadow-2xs"
                           >
                             {SUBJECT_OPTIONS.map((item) => (
                               <option key={item.id} value={item.id}>
@@ -1616,19 +1875,19 @@ export default function App() {
                               </option>
                             ))}
                           </select>
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => setDeepThinking((v) => !v)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition-colors whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border transition-colors whitespace-nowrap font-semibold shadow-2xs ${
                           deepThinking
-                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
-                            : 'bg-white dark:bg-slate-900 border-indigo-100 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-[#5028E0] text-[#5028E0] dark:text-indigo-300'
+                            : 'bg-white dark:bg-slate-900 border-indigo-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#5028E0]'
                         }`}
                         title="تفعيل تحقق إضافي للمسائل المعقدة"
                       >
@@ -1639,10 +1898,10 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setUseSearch((v) => !v)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition-colors whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border transition-colors whitespace-nowrap font-semibold shadow-2xs ${
                           useSearch
-                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-[#5028E0] text-[#5028E0] dark:text-indigo-300 font-semibold'
-                            : 'bg-white dark:bg-slate-900 border-indigo-100 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-[#5028E0] text-[#5028E0] dark:text-indigo-300'
+                            : 'bg-white dark:bg-slate-900 border-indigo-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#5028E0]'
                         }`}
                         title="بحث الويب عند الحاجة لمعلومات حديثة"
                       >
@@ -1652,114 +1911,163 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Scrollable Messages Area */}
-                  <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+                  {/* Messages or Landing Showcase Area */}
+                  <div className={`px-3.5 sm:px-6 py-5 ${isActiveChat ? 'flex-1 overflow-y-auto' : ''}`}>
                     {loadingMessages ? (
                       <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-slate-500">
                         <Loader2 className="w-6 h-6 animate-spin text-[#5028E0]" />
                         <span className="text-sm">جاري تحميل المحادثة...</span>
                       </div>
                     ) : messages.length === 0 ? (
-                      <div className="max-w-5xl mx-auto py-1 space-y-5">
-                        {/* Balanced Horizontal Features Grid */}
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between px-1 text-xs">
-                            <span className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                              <Sparkles className="w-3.5 h-3.5 text-[#5028E0] dark:text-indigo-400" />
+                      <div className="space-y-6">
+                        {/* 4 Pastel Feature Cards matching Mockup */}
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between px-1 text-xs sm:text-sm">
+                            <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                              <Sparkles className="w-4 h-4 text-[#5028E0] dark:text-indigo-400" />
                               <span>مميزات مُعِين AI المتكاملة</span>
                             </span>
                             <button
                               type="button"
                               onClick={() => setActiveTab('features')}
-                              className="text-[#5028E0] dark:text-indigo-300 font-semibold hover:underline"
+                              className="text-xs font-bold text-[#5028E0] dark:text-indigo-300 hover:underline inline-flex items-center gap-1"
                             >
-                              عرض كل المميزات ←
+                              <span>عرض كل المميزات</span>
+                              <ArrowLeft className="w-3.5 h-3.5" />
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                            {/* Card 1: Warm Peach / Amber */}
                             <button
                               type="button"
                               onClick={() => {
                                 setModel('gemini-3.5-flash-lite');
                                 textareaRef.current?.focus();
                               }}
-                              className="text-right p-3.5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-all space-y-2"
+                              className="group text-right p-4 rounded-2xl border border-amber-200/80 dark:border-amber-800/40 bg-gradient-to-br from-[#FFF6E8] to-[#FFEAD0] dark:from-amber-950/35 dark:to-slate-900/90 hover:border-amber-400 hover:shadow-md transition-all flex flex-col justify-between gap-3"
                             >
-                              <span className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-500 flex items-center justify-center">
-                                <Zap className="w-4 h-4" />
-                              </span>
-                              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                                إجابة فورية ودقيقة
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="space-y-1.5 min-w-0">
+                                  <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                    إجابة فورية ودقيقة
+                                  </div>
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    احصل على حلول موثوقة في الفيزياء والرياضيات بأقل وقت.
+                                  </p>
+                                </div>
+                                <StopwatchArtwork />
                               </div>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                                حلول منظمة في الفيزياء والرياضيات بأسرع وقت دون أخطاء
-                              </p>
+
+                              <div className="flex items-center justify-between pt-1">
+                                <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                                  تفعيل الوضع السريع
+                                </span>
+                                <span className="w-7 h-7 rounded-full bg-white/80 dark:bg-slate-800 text-amber-700 dark:text-amber-300 flex items-center justify-center shadow-2xs group-hover:-translate-x-0.5 transition-transform">
+                                  <ArrowLeft className="w-3.5 h-3.5" />
+                                </span>
+                              </div>
                             </button>
 
+                            {/* Card 2: Soft Lavender */}
                             <button
                               type="button"
                               onClick={() => {
                                 setSubject('arabic');
                                 textareaRef.current?.focus();
                               }}
-                              className="text-right p-3.5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-all space-y-2"
+                              className="group text-right p-4 rounded-2xl border border-violet-200/80 dark:border-violet-800/40 bg-gradient-to-br from-[#F4EEFF] to-[#E6DAFF] dark:from-violet-950/35 dark:to-slate-900/90 hover:border-violet-400 hover:shadow-md transition-all flex flex-col justify-between gap-3"
                             >
-                              <span className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 flex items-center justify-center">
-                                <Languages className="w-4 h-4" />
-                              </span>
-                              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                                العربية والإنجليزية والمواد
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="space-y-1.5 min-w-0">
+                                  <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                    العربية والإنجليزية والمواد
+                                  </div>
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    دعم شامل للإعراب والبلاغة والقواعد والترجمة بدقة عالية.
+                                  </p>
+                                </div>
+                                <BooksArtwork />
                               </div>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                                إعراب وبلاغة وترجمة وقواعد جميع مواد البكالوريا بدقة
-                              </p>
+
+                              <div className="flex items-center justify-between pt-1">
+                                <span className="text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                                  اختر المادة وابدأ
+                                </span>
+                                <span className="w-7 h-7 rounded-full bg-white/80 dark:bg-slate-800 text-violet-700 dark:text-violet-300 flex items-center justify-center shadow-2xs group-hover:-translate-x-0.5 transition-transform">
+                                  <ArrowLeft className="w-3.5 h-3.5" />
+                                </span>
+                              </div>
                             </button>
 
+                            {/* Card 3: Soft Mint */}
                             <button
                               type="button"
                               onClick={() => textareaRef.current?.focus()}
-                              className="text-right p-3.5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-all space-y-2"
+                              className="group text-right p-4 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/40 bg-gradient-to-br from-[#EAFAF3] to-[#D4F5E5] dark:from-emerald-950/35 dark:to-slate-900/90 hover:border-emerald-400 hover:shadow-md transition-all flex flex-col justify-between gap-3"
                             >
-                              <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center">
-                                <Volume2 className="w-4 h-4" />
-                              </span>
-                              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                                تسميع صوتي وقراءة ناطقة
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="space-y-1.5 min-w-0">
+                                  <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                    تسميع صوتي ذكي
+                                  </div>
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    استمع للإجابات بصوت واضح وصحّح حفظك ونطقك فوراً.
+                                  </p>
+                                </div>
+                                <HeadphonesArtwork />
                               </div>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                                سجّل تسميعك للتصحيح الفوري واستمع للإجابة بالعربية والإنجليزية
-                              </p>
+
+                              <div className="flex items-center justify-between pt-1">
+                                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                  جرّب التسميع الصوتي
+                                </span>
+                                <span className="w-7 h-7 rounded-full bg-white/80 dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shadow-2xs group-hover:-translate-x-0.5 transition-transform">
+                                  <ArrowLeft className="w-3.5 h-3.5" />
+                                </span>
+                              </div>
                             </button>
 
+                            {/* Card 4: Soft Sky Blue */}
                             <button
                               type="button"
                               onClick={() =>
-                                openPickerWithAccept('image/*,video/*,application/pdf,.txt,.md,.csv,.py,.js')
+                                openPickerWithAccept('image/*,video/*,application/pdf,.txt,.md,.csv,.py,.js,.ts')
                               }
-                              className="text-right p-3.5 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 hover:border-[#5028E0] transition-all space-y-2"
+                              className="group text-right p-4 rounded-2xl border border-sky-200/80 dark:border-sky-800/40 bg-gradient-to-br from-[#EDF5FF] to-[#D8E9FF] dark:from-sky-950/35 dark:to-slate-900/90 hover:border-sky-400 hover:shadow-md transition-all flex flex-col justify-between gap-3"
                             >
-                              <span className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center">
-                                <ImageIcon className="w-4 h-4" />
-                              </span>
-                              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                                تحليل الصور والفيديو وPDF
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="space-y-1.5 min-w-0">
+                                  <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                    تحليل الصور وملفات PDF
+                                  </div>
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    افهم أوراق الامتحانات والصور والفيديوهات واستخرج الحلول.
+                                  </p>
+                                </div>
+                                <PdfDocumentArtwork />
                               </div>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                                قراءة خط اليد وأوراق الامتحانات والمستندات وشرحها فوراً
-                              </p>
+
+                              <div className="flex items-center justify-between pt-1">
+                                <span className="text-[11px] font-bold text-sky-700 dark:text-sky-300">
+                                  ارفع صورة أو ملفاً
+                                </span>
+                                <span className="w-7 h-7 rounded-full bg-white/80 dark:bg-slate-800 text-sky-700 dark:text-sky-300 flex items-center justify-center shadow-2xs group-hover:-translate-x-0.5 transition-transform">
+                                  <ArrowLeft className="w-3.5 h-3.5" />
+                                </span>
+                              </div>
                             </button>
                           </div>
                         </div>
 
                         {/* Quick Start Examples */}
                         <div className="space-y-2.5">
-                          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 px-1">
                             <span className="font-bold text-slate-700 dark:text-slate-200">
                               جرّب سؤالاً فورياً أو ابدأ الآن
                             </span>
                             {!user && (
-                              <span className="text-[#5028E0] dark:text-indigo-300 font-medium">
+                              <span className="text-[#5028E0] dark:text-indigo-300 font-semibold">
                                 {isGuestLimitReached
                                   ? 'سجّل الدخول للمتابعة مجاناً'
                                   : 'الرسالة الأولى متاحة بدون تسجيل'}
@@ -1774,7 +2082,7 @@ export default function App() {
                                 setSubject('physics');
                                 void handleSend(SUBJECT_OPTIONS[2].samplePrompt);
                               }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
+                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
                             >
                               <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
                                 مسألة فيزياء بالخطوات
@@ -1792,7 +2100,7 @@ export default function App() {
                                   'ادرس تغيرات الدالة f(x) = (x² - 1)e^x واحسب نهاياتها عند الأطراف مع جدول التغيرات.'
                                 );
                               }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
+                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
                             >
                               <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
                                 تحليل دالة في الرياضيات
@@ -1810,7 +2118,7 @@ export default function App() {
                                   'أعرب الجملة التالية إعراباً تفصيلياً: (العلمُ نورٌ يهدي الطالبَ إلى النجاحِ).'
                                 );
                               }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
+                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
                             >
                               <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
                                 إعراب وبلاغة عربية
@@ -1828,7 +2136,7 @@ export default function App() {
                                   'اشرح الفرق بين Present Perfect و Past Simple في الإنجليزية مع 4 أمثلة مترجمة.'
                                 );
                               }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
+                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
                             >
                               <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
                                 قواعد اللغة الإنجليزية
@@ -1838,6 +2146,12 @@ export default function App() {
                               </p>
                             </button>
                           </div>
+                        </div>
+
+                        {/* Mockup Bottom Callout Strip */}
+                        <div className="rounded-2xl bg-gradient-to-l from-[#EEF0FF] via-[#F7F8FF] to-[#EEF0FF] dark:from-indigo-950/50 dark:via-slate-900 dark:to-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/60 px-4 py-3 text-center text-xs sm:text-sm font-bold text-[#3E1EC4] dark:text-indigo-200 flex items-center justify-center gap-2">
+                          <Lightbulb className="w-4 h-4 text-amber-500 shrink-0" />
+                          <span>جرّب سؤالك الآن واستمتع بتجربة تعليمية ذكية ومجانية بالكامل 100%!</span>
                         </div>
                       </div>
                     ) : (
@@ -1861,7 +2175,7 @@ export default function App() {
                   </div>
 
                   {/* Bottom Chat Composer */}
-                  <div className="shrink-0 p-3 sm:px-6 sm:pb-3.5 border-t border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#11162A] space-y-2.5">
+                  <div className="shrink-0 p-3 sm:px-6 sm:pb-4 border-t border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#11162A] rounded-b-2xl sm:rounded-b-3xl space-y-2.5">
                     <div className="max-w-3xl mx-auto w-full space-y-2">
                       {isGuestLimitReached && (
                         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-xs">
@@ -1956,7 +2270,7 @@ export default function App() {
                           type="button"
                           onClick={() =>
                             openPickerWithAccept(
-                              'image/*,video/*,audio/*,application/pdf,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css'
+                              'image/*,video/*,audio/*,application/pdf,.txt,.md,.csv,.json,.py,.js,.jsx,.ts,.tsx,.cpp,.c,.h,.java,.sql,.html,.css,.yaml,.yml,.log'
                             )
                           }
                           disabled={isSending}

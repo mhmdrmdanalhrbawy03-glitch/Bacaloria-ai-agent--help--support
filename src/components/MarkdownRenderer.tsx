@@ -59,7 +59,9 @@ function normalizeMathDelimiters(raw: string): string {
       if (i % 2 === 1) return seg;
       return seg
         .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `\n$$\n${String(inner).trim()}\n$$\n`)
-        .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner) => `$${String(inner).trim()}$`);
+        .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner) => `$${String(inner).trim()}$`)
+        .replace(/\$\$([\s\S]*?)\$\$/g, (_m, inner) => `\n$$\n${String(inner).trim()}\n$$\n`)
+        .replace(/\$\s+([^$\n]*?[=+\-*/^\\_{}][^$\n]*?)\s+\$/g, (_m, inner) => `$${String(inner).trim()}$`);
     })
     .join('');
 }
@@ -73,6 +75,13 @@ export function MarkdownRenderer({ content }: MarkdownRendererProps) {
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
         components={{
+          table({ children }) {
+            return (
+              <div className="my-3 w-full overflow-x-auto rounded-xl border border-indigo-100 dark:border-slate-800">
+                <table>{children}</table>
+              </div>
+            );
+          },
           code({ className, children, ...props }: ComponentPropsWithoutRef<'code'>) {
             const isBlock = Boolean(className?.includes('language-')) || String(children).includes('\n');
             if (isBlock) {

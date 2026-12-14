@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertCircle,
@@ -345,7 +345,7 @@ export function SupportFullPage({
   const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 gap-4 overflow-hidden">
+    <div className="flex-1 flex flex-col min-h-[560px] lg:min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 gap-4 overflow-hidden">
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 dark:border-slate-800 pb-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5028E0] dark:text-indigo-300">
@@ -475,6 +475,20 @@ export function RatingsFullPage({
   const [comment, setComment] = useState<string>(existingUserRating?.comment || '');
   const [submitting, setSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const syncedRatingKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    const key = existingUserRating
+      ? `${existingUserRating.uid}:${existingUserRating.updatedAtMs}`
+      : user?.uid || 'anon';
+    if (syncedRatingKeyRef.current !== key) {
+      syncedRatingKeyRef.current = key;
+      if (existingUserRating) {
+        setSelectedStars(existingUserRating.rating);
+        setComment(existingUserRating.comment || '');
+      }
+    }
+  }, [existingUserRating, user?.uid]);
 
   const avgRating =
     ratings.length > 0
@@ -1004,7 +1018,7 @@ export function AdminDashboardPage({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 gap-4 overflow-hidden">
+    <div className="flex-1 flex flex-col min-h-[600px] lg:min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 gap-4 overflow-hidden">
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 dark:border-slate-800 pb-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5028E0] dark:text-indigo-300">
@@ -1053,7 +1067,7 @@ export function AdminDashboardPage({
 
       {/* Main Section Switcher */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 text-xs">
+        <div className="flex max-w-full overflow-x-auto no-scrollbar items-center gap-1 p-1 rounded-xl bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 text-xs">
           <button
             type="button"
             onClick={() => setAdminSection('chats')}

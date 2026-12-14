@@ -195,15 +195,13 @@ function buildSystemInstruction(params: {
   3) اكتب النص أو القاعدة الكاملة مضبوطة لتثبيت الحفظ والنطق الصحيح.`
     : '';
 
-  const otherSubjectsProtocol =
-    subject === 'chemistry' || subject === 'biology' || subject === 'philosophy' || subject === 'history' || subject === 'cs'
-      ? `
-ضوابط التخصص في ${subjectLabel}:
-- الكيمياء: موازنة المعادلات بدقة مع الحالة الفيزيائية، وحساب كميات المادة وجدول التقدم والتركيز.
+  const otherSubjectsProtocol = `
+ضوابط التخصص لجميع المواد والأسئلة:
+- الكيمياء: موازنة المعادلات بدقة مع الحالة الفيزيائية، وحساب كميات المادة وجدول التقدم والمتفاعل المحد والـ pH.
 - العلوم الطبيعية: الالتزام بالمنهجية العلمية (التحليل ← التفسير ← الاستنتاج) بدقة المصطلحات.
-- الفلسفة والتاريخ: طرح الإشكالية، تحديد التواريخ والشخصيات والمصطلحات بدقة، وموازنة الحجج بموضوعية.
-- البرمجة: كود نظيف ومُعلّق مع توضيح الفكرة والتعقيد الزمني.`
-      : '';
+- الفلسفة والتاريخ والجغرافيا: طرح الإشكالية، ضبط التواريخ والشخصيات والمصطلحات بدقة، وموازنة الحجج بموضوعية.
+- البرمجة وعلوم الحاسوب: كود نظيف ومُعلّق وخالٍ من الأخطاء، مع شرح الفكرة وتحليل التعقيد الزمني.
+- الأسئلة المتعددة أو أوراق الامتحان: إذا احتوى السؤال أو الصورة أو الملف على عدة أجزاء أو تمارين (1، 2، 3... أو أ، ب، ج...)، أجب عن **جميع الأسئلة والأجزاء بالترتيب** دون تجاهل أو اختصار أي فرع.`;
 
   const coreReadingRules = `منهجية السرعة والدقة وجودة التنظيم (إلزامي):
 1. التحقق المزدوج ومنع الأخطاء:
@@ -237,6 +235,8 @@ ${coreReadingRules}
 ${styleDirective}`;
 }
 
+const TEXT_EXTENSION_RE = /\.(txt|md|csv|json|xml|html|htm|css|js|jsx|ts|tsx|py|cpp|cc|c|h|java|sql|yaml|yml|log)$/i;
+
 async function buildPartsFromAttachments(
   ai: GoogleGenAI,
   promptText: string,
@@ -251,7 +251,7 @@ async function buildPartsFromAttachments(
     const mime = att.mimeType.toLowerCase().split(';')[0].trim();
     const safeName = String(att.name || 'file').slice(0, 120);
 
-    if (ALLOWED_TEXT_MIMES.has(mime) || mime.startsWith('text/')) {
+    if (ALLOWED_TEXT_MIMES.has(mime) || mime.startsWith('text/') || TEXT_EXTENSION_RE.test(safeName)) {
       try {
         const decoded = Buffer.from(att.data, 'base64').toString('utf-8').slice(0, 80000);
         parts.push({
@@ -471,19 +471,52 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
     let streamedAnyChunk = false;
     let lastErr: unknown = null;
 
+    const isRetryable = (err: unknown) => {
+      const raw = err instanceof Error ? err.message : String(err);
+      return (
+        raw.includes('RESOURCE_EXHAUSTED') ||
+        raw.includes('429') ||
+        raw.includes('quota') ||
+        raw.includes('NOT_FOUND') ||
+        raw.includes('404') ||
+        raw.includes('INVALID_ARGUMENT') ||
+        raw.includes('400') ||
+        raw.includes('503') ||
+        raw.includes('UNAVAILABLE') ||
+        raw.includes('DEADLINE_EXCEEDED')
+      );
+    };
+
     for (let i = 0; i < uniqueCandidates.length; i += 1) {
       const candidate = uniqueCandidates[i];
       activeModel = candidate.model;
       try {
-        const stream = await ai.models.generateContentStream({
-          model: candidate.model,
-          contents,
-          config: {
-            systemInstruction,
-            thinkingConfig: { thinkingLevel: buildThinkingLevel(candidate.model) },
-            ...(candidate.search ? { tools: [{ googleSearch: {} }] } : {}),
-          },
-        });
+        let stream;
+        try {
+          stream = await ai.models.generateContentStream({
+            model: candidate.model,
+            contents,
+            config: {
+              systemInstruction,
+              thinkingConfig: { thinkingLevel: buildThinkingLevel(candidate.model) },
+              ...(candidate.search ? { tools: [{ googleSearch: {} }] } : {}),
+            },
+          });
+        } catch (innerErr) {
+          const innerMsg = innerErr instanceof Error ? innerErr.message : String(innerErr);
+          if (innerMsg.includes('INVALID_ARGUMENT') || innerMsg.includes('thinking')) {
+            stream = await ai.models.generateContentStream({
+              model: candidate.model,
+              contents,
+              config: {
+                systemInstruction,
+                ...(candidate.search ? { tools: [{ googleSearch: {} }] } : {}),
+              },
+            });
+          } else {
+            throw innerErr;
+          }
+        }
 
         for await (const chunk of stream) {
           if (chunk.text) {
@@ -505,14 +538,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         break;
       } catch (err) {
         lastErr = err;
-        const raw = err instanceof Error ? err.message : String(err);
-        const isRetryable =
-          raw.includes('RESOURCE_EXHAUSTED') ||
-          raw.includes('429') ||
-          raw.includes('quota') ||
-          raw.includes('NOT_FOUND') ||
-          raw.includes('404');
-        if (streamedAnyChunk || !isRetryable || i === uniqueCandidates.length - 1) {
+        if (streamedAnyChunk || !isRetryable(err) || i === uniqueCandidates.length - 1) {
           throw err;
         }
       }

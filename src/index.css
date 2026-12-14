@@ -181,3 +181,13 @@ html.dark .markdown-prose .katex-display {
   unicode-bidi: isolate;
   font-size: 1.03em;
 }
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+

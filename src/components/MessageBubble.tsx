@@ -193,7 +193,7 @@ export function MessageBubble({
               synth.cancel();
               resolve(false);
             }
-          }, 700);
+          }, 950);
         }
 
         utt.onstart = () => {
@@ -223,7 +223,11 @@ export function MessageBubble({
         synth.speak(utt);
       };
 
-      speakNext();
+      window.setTimeout(() => {
+        if (ttsSessionRef.current === sessionId) {
+          speakNext();
+        }
+      }, 45);
     });
   };
 
