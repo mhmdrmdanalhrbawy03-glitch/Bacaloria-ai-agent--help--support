@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Check,
+  Coins,
   FileText,
   FolderOpen,
   GraduationCap,
@@ -29,6 +30,7 @@ import { UserAvatar } from './UserAvatar';
 
 export type SidebarTab =
   | 'home'
+  | 'financial_literacy'
   | 'files'
   | 'docs'
   | 'features'
@@ -109,6 +111,7 @@ export function Sidebar({
 
   const navItems: { id: SidebarTab; label: string; icon: typeof Home }[] = [
     { id: 'home', label: 'الدردشة الرئيسية', icon: Home },
+    { id: 'financial_literacy', label: 'الثقافة المالية (2 بكالوريا)', icon: Coins },
     { id: 'files', label: 'ملفاتي والوسائط', icon: FolderOpen },
     { id: 'docs', label: 'مواد البكالوريا', icon: FileText },
     { id: 'features', label: 'المميزات', icon: Sparkles },

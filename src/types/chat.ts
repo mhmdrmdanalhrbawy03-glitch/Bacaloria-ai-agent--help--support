@@ -4,6 +4,7 @@ export type AnswerStyle = 'solve' | 'grade' | 'simplify';
 
 export type BaccalaureateSubject =
   | 'general'
+  | 'financial_literacy'
   | 'math'
   | 'physics'
   | 'chemistry'

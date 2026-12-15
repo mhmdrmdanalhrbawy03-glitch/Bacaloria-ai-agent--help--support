@@ -21,10 +21,10 @@ import {
   CheckCircle2,
   ChevronDown,
   Code2,
+  Coins,
   Download,
   FileText,
   Film,
-  FlaskConical,
   Globe,
   GraduationCap,
   Headphones,
@@ -125,6 +125,9 @@ const LazyFeedbackAndRatingsPage = lazy(() =>
 const LazyAdminDashboardPage = lazy(() =>
   import('./components/WorkspacePages').then((m) => ({ default: m.AdminDashboardPage }))
 );
+const LazyFinancialLiteracyFullPage = lazy(() =>
+  import('./components/WorkspacePages').then((m) => ({ default: m.FinancialLiteracyFullPage }))
+);
 
 const HERO_IMAGE_URL = '/src/assets/images/hero_ai_tutor_banner_1797190838475.jpg';
 
@@ -215,6 +218,11 @@ const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string; samplePrompt: 
     id: 'general',
     label: 'جميع المواد',
     samplePrompt: 'لخّص لي خطة مراجعة منظمة لاجتياز امتحانات البكالوريا بتفوق.',
+  },
+  {
+    id: 'financial_literacy',
+    label: 'الثقافة المالية (2 بكالوريا)',
+    samplePrompt: 'رتّب مراحل الحلقة الفاضلة (الدورة الحميدة) في الاقتصاد، وفرّق بين التمويل المباشر وغير المباشر، مع حساب زكاة 200,000 جنيه حال عليها الحول.',
   },
   {
     id: 'math',
@@ -346,14 +354,14 @@ const QUICK_START_CARDS: {
     badgeCls: 'text-violet-700 dark:text-violet-300',
   },
   {
-    id: 'qs-chemistry',
-    subject: 'chemistry',
-    badge: 'الكيمياء',
-    title: 'حساب pH الأحماض الضعيفة',
-    preview: 'احسب pH محلول حمض ضعيف تركيزه 0.1 mol/L بخطوات واضحة وقانون ثابت التأين.',
+    id: 'qs-financial-literacy',
+    subject: 'financial_literacy',
+    badge: 'الثقافة المالية · 2 بكالوريا',
+    title: 'النقود والتمويل والزكاة (منهج مصر)',
+    preview: 'رتّب الدورة الحميدة للتمويل وفرّق بين التمويل المباشر وغير المباشر واحسب مقادير الزكاة بدقة.',
     prompt:
-      'اشرح كيفية حساب pH محلول حمض ضعيف تركيزه 0.1 mol/L وثابت حموضته Ka = 1.8 × 10^-5 خطوة بخطوة.',
-    icon: FlaskConical,
+      'رتّب مراحل الحلقة الفاضلة (الدورة الحميدة) في الاقتصاد، وفرّق بين التمويل المباشر وغير المباشر، ثم احسب الزكاة المستحقة على 200,000 جنيه بلغت النصاب وحال عليها الحول.',
+    icon: Coins,
     cardCls:
       'border-teal-200/80 dark:border-teal-900/50 bg-gradient-to-br from-teal-50/70 via-white to-white dark:from-teal-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-teal-400',
     iconBoxCls: 'bg-teal-100 dark:bg-teal-950/80 text-teal-700 dark:text-teal-300',
@@ -908,6 +916,10 @@ export default function App() {
     if (e.target.files?.length) {
       void readFilesIntoAttachments(e.target.files);
       e.target.value = '';
+      if (activeTab !== 'home' && activeTab !== 'files') {
+        setActiveTab('home');
+        window.setTimeout(() => textareaRef.current?.focus(), 60);
+      }
     }
   };
 
@@ -1341,7 +1353,11 @@ export default function App() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const openPickerWithAccept = (acceptFilter: string) => {
+  const openPickerWithAccept = (acceptFilter: string, targetSubject?: BaccalaureateSubject) => {
+    if (targetSubject) {
+      setMode('baccalaureate');
+      setSubject(targetSubject);
+    }
     if (!fileInputRef.current) return;
     fileInputRef.current.accept = acceptFilter;
     fileInputRef.current.click();
@@ -1550,7 +1566,10 @@ export default function App() {
                 type="button"
                 onClick={() => setOpenHeaderMenu((m) => (m === 'articles' ? null : 'articles'))}
                 className={`inline-flex items-center gap-1.5 px-2.5 xl:px-3.5 py-1.5 xl:py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
-                  openHeaderMenu === 'articles' || activeTab === 'faq' || activeTab === 'docs'
+                  openHeaderMenu === 'articles' ||
+                  activeTab === 'faq' ||
+                  activeTab === 'docs' ||
+                  activeTab === 'financial_literacy'
                     ? 'bg-white/15 text-white'
                     : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
                 }`}
@@ -1562,6 +1581,14 @@ export default function App() {
 
               {openHeaderMenu === 'articles' && (
                 <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl bg-white dark:bg-[#141A33] text-slate-800 dark:text-slate-100 border border-indigo-100 dark:border-slate-700 shadow-2xl p-2 z-50 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => navigateFromHeader('financial_literacy')}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-teal-50/80 dark:bg-teal-950/50 hover:bg-teal-100/80 dark:hover:bg-teal-900/50 text-teal-800 dark:text-teal-200 text-xs font-bold"
+                  >
+                    <Coins className="w-4 h-4 text-teal-600 dark:text-teal-300" />
+                    <span>الثقافة المالية (2 بكالوريا)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => navigateFromHeader('faq')}
@@ -1756,6 +1783,7 @@ export default function App() {
           {(
             [
               { id: 'home', label: 'الرئيسية' },
+              { id: 'financial_literacy', label: 'الثقافة المالية' },
               { id: 'features', label: 'المميزات' },
               { id: 'docs', label: 'المواد' },
               { id: 'ratings', label: avgPlatformRating ? `التقييمات (${avgPlatformRating}★)` : 'التقييمات' },
@@ -1822,6 +1850,31 @@ export default function App() {
                     setActiveTab('home');
                   }}
                   onOpenPicker={openPickerWithAccept}
+                />
+              </Suspense>
+            ) : activeTab === 'financial_literacy' ? (
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex items-center justify-center rounded-2xl bg-white dark:bg-[#11162A] border border-indigo-100 dark:border-slate-800 p-12">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#5028E0]" />
+                  </div>
+                }
+              >
+                <LazyFinancialLiteracyFullPage
+                  onSolveQuestion={(prompt) => {
+                    setMode('baccalaureate');
+                    setSubject('financial_literacy');
+                    setAnswerStyle('solve');
+                    setActiveTab('home');
+                    void handleSend(prompt);
+                  }}
+                  onUploadQuestionImage={() => openPickerWithAccept('image/*', 'financial_literacy')}
+                  onOpenChatWithSubject={() => {
+                    setMode('baccalaureate');
+                    setSubject('financial_literacy');
+                    setActiveTab('home');
+                    window.setTimeout(() => textareaRef.current?.focus(), 60);
+                  }}
                 />
               </Suspense>
             ) : activeTab === 'ratings' || activeTab === 'feedback' ? (
@@ -2212,6 +2265,18 @@ export default function App() {
                         >
                           <ImageIcon className="w-3.5 h-3.5 text-sky-300" />
                           <span>حل تمرين من صورة</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMode('baccalaureate');
+                            setSubject('financial_literacy');
+                            setActiveTab('financial_literacy');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-teal-600/85 hover:bg-teal-500 border border-teal-300/40 text-white text-xs font-bold transition-colors whitespace-nowrap backdrop-blur-xs shadow-sm"
+                        >
+                          <Coins className="w-3.5 h-3.5 text-amber-200" />
+                          <span>الثقافة المالية (2 بكالوريا)</span>
                         </button>
                         <button
                           type="button"
@@ -2846,6 +2911,14 @@ export default function App() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 dark:text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('financial_literacy')}
+                  className="hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors font-semibold text-teal-700 dark:text-teal-300"
+                >
+                  الثقافة المالية
+                </button>
+                <span aria-hidden="true">·</span>
                 <button
                   type="button"
                   onClick={() => setActiveTab('features')}

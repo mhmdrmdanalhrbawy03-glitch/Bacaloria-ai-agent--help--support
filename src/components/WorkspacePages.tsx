@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Clock,
   Cog,
+  Coins,
   Download,
   FileText,
   Film,
@@ -38,6 +39,7 @@ import {
   Sparkles,
   Star,
   Trash2,
+  TrendingUp,
   UploadCloud,
   User as UserIcon,
   Users,
@@ -74,6 +76,200 @@ import {
   type UserProfileSummary,
 } from '../types/chat';
 import { SupportChatPanel } from './SupportChatPanel';
+
+export function FinancialLiteracyFullPage({
+  onSolveQuestion,
+  onUploadQuestionImage,
+  onOpenChatWithSubject,
+}: {
+  onSolveQuestion: (prompt: string) => void;
+  onUploadQuestionImage: () => void;
+  onOpenChatWithSubject: () => void;
+}) {
+  const [quickQuestion, setQuickQuestion] = useState('');
+
+  const units = [
+    {
+      badge: 'الوحدة الأولى · الدرس 1',
+      title: 'دور النقود والمقايضة والبنك المركزي',
+      topics: 'عيوب المقايضة، تطور النقود الإلزامية، وظائف النقود، الشمول المالي، والعملات الرقمية CBDC.',
+      samplePrompt:
+        'اشرح عيوب نظام المقايضة الأربعة بالتفصيل، وكيف تعالجها النقود الإلزامية؟ ثم وضّح الفرق بين أدوار البنك المركزي الثلاثة (بنك الإصدار، بنك الحكومة، وبنك البنوك).',
+    },
+    {
+      badge: 'الوحدة الأولى · الدرس 2',
+      title: 'دور التمويل والدورة الحميدة للاقتصاد',
+      topics: 'التمويل المباشر وغير المباشر، وحدات الفائض والعجز، الأسهم والسندات، والجمعيات والتمويل متناهي الصغر.',
+      samplePrompt:
+        'قارن بدقة بين التمويل المباشر والتمويل غير المباشر مع أمثلة، ثم رتّب مراحل الحلقة الفاضلة (الدورة الحميدة) في الاقتصاد من البداية حتى الإيرادات الضريبية مع شرح أثر كل مرحلة.',
+    },
+    {
+      badge: 'الوحدة الأولى · الدرس 3',
+      title: 'البنية الأساسية للاقتصاد والمؤشرات',
+      topics: 'العرض والطلب ونقطة التوازن، هياكل السوق، الناتج المحلي GDP، التضخم والبطالة، والسياسة المالية والنقدية.',
+      samplePrompt:
+        'اشرح كيف يتحدد سعر التوازن في السوق، وما أثر التضخم على القوة الشرائية للنقود؟ ثم فرّق بين أدوات السياسة المالية والسياسة النقدية في معالجة التضخم.',
+    },
+    {
+      badge: 'الوحدة الأولى · الدرس 4',
+      title: 'فهم الزكاة والتمويل الإسلامي',
+      topics: 'شروط ونصاب الزكاة (2.5% للنقود وعروض التجارة، 10% و5% للزروع)، المرابحة، المضاربة، والصكوك.',
+      samplePrompt:
+        'رجل يمتلك مبلغ 200,000 جنيه حال عليه الحول وبلغ النصاب، كما يمتلك محصولاً زراعياً قيمته 80,000 جنيه سُقي بالآلات. احسب مقدار الزكاة الواجبة لكل منهما بالخطوات، مع التمييز بين المرابحة والمضاربة والصكوك.',
+    },
+    {
+      badge: 'الوحدتان الثانية والثالثة',
+      title: 'الموازنة الشخصية والفائدة وقاعدة 72',
+      topics: 'الاحتياجات مقابل الرغبات، إعداد الميزانية، تكلفة الفرصة البديلة، الفائدة البسيطة والمركبة، وقاعدة 72.',
+      samplePrompt:
+        'ما الفرق بين الفائدة البسيطة والفائدة المركبة؟ وإذا أُودع مبلغ 10,000 جنيه بمعدل فائدة مركبة 9% سنوياً، كم سنة تقريباً يحتاج المبلغ ليتضاعف باستخدام قاعدة 72؟ وما المقصود بتكلفة الفرصة البديلة؟',
+    },
+    {
+      badge: 'الوحدات 4 و 5 و 6',
+      title: 'ريادة الأعمال والبورصة والذكاء المالي',
+      topics: 'الشركات الناشئة، الأسهم مقابل السندات في البورصة المصرية، العائد والمخاطرة، والتكنولوجيا المالية FinTech.',
+      samplePrompt:
+        'في البورصة المصرية: ما الفرق الجوهري بين السهم والسند من حيث الملكية والعائد والمخاطرة؟ وكيف يطبّق المستثمر تنويع المحفظة المالية لتقليل المخاطر؟',
+    },
+  ];
+
+  return (
+    <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 space-y-5">
+      {/* Dedicated Egyptian Baccalaureate Financial Literacy Hero */}
+      <div className="rounded-2xl bg-gradient-to-l from-[#064E3B] via-[#047857] to-[#0F766E] text-white p-5 sm:p-7 shadow-md space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-2 max-w-2xl">
+            <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-100">
+              <Coins className="w-4 h-4 text-amber-300" />
+              <span>المنهج المصري المعتمد · الصف الثاني الثانوي (نظام البكالوريا)</span>
+            </div>
+            <h1 className="text-xl sm:text-3xl font-extrabold leading-snug">
+              بوابة الثقافة المالية — حلّ الأسئلة والصور بدقة 100%
+            </h1>
+            <p className="text-xs sm:text-sm text-emerald-50/95 leading-relaxed">
+              صوّر أو ارفع لقطة شاشة لأي سؤال من التقييمات الأسبوعية أو المنصات أو الكتاب المدرسي (اختر، صح أم خطأ، رتب، أو مسائل الزكاة والفائدة والموازنة)، وسيقرأه النظام ويحل جميع الأسئلة بالصورة صح دون أخطاء.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onUploadQuestionImage}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm transition-colors shadow-sm whitespace-nowrap"
+            >
+              <ImageIcon className="w-4 h-4" />
+              <span>ارفع صورة السؤال الآن</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenChatWithSubject}
+              className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs sm:text-sm transition-colors whitespace-nowrap"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>فتح الدردشة الحرة</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Instant Text Question Solver Inside the Portal */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = quickQuestion.trim();
+            if (!q) {
+              onUploadQuestionImage();
+              return;
+            }
+            setQuickQuestion('');
+            onSolveQuestion(q);
+          }}
+          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-white rounded-2xl p-1.5 shadow-lg"
+        >
+          <input
+            type="text"
+            value={quickQuestion}
+            onChange={(e) => setQuickQuestion(e.target.value)}
+            placeholder="أو اكتب / الصق نص سؤال الثقافة المالية هنا للحصول على الحل المعتمد فوراً..."
+            className="flex-1 min-w-0 px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 bg-transparent focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#047857] hover:bg-[#065F46] text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+          >
+            <Send className="w-4 h-4" />
+            <span>حل السؤال بدقة 100%</span>
+          </button>
+        </form>
+      </div>
+
+      {/* All 6 Official Egyptian Curriculum Units */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+            <TrendingUp className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+            <span>وحدات منهج الثقافة المالية المصرية (تانية بكالوريا)</span>
+          </h2>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            اختر أي وحدة لعرض شرحها مع سؤال تدريبي مجاب بالخطوات
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {units.map((u) => (
+            <button
+              key={u.title}
+              type="button"
+              onClick={() => onSolveQuestion(u.samplePrompt)}
+              className="group text-right p-4 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/50 bg-[#F7FCFA] dark:bg-slate-900/70 hover:border-emerald-500 hover:shadow-md transition-all flex flex-col justify-between gap-3"
+            >
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                  {u.badge}
+                </div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white leading-snug">
+                  {u.title}
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {u.topics}
+                </p>
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-emerald-100 dark:border-slate-800 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                <span>شرح وتطبيق نموذجي</span>
+                <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-1 transition-transform" />
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Fast Revision Cheat Sheet Strip */}
+      <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/60 p-4 sm:p-5 space-y-2.5">
+        <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          <span>ثوابت سريعة للمراجعة قبل الحل</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs text-slate-700 dark:text-slate-300">
+          <div className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-indigo-100/70 dark:border-slate-800">
+            <strong className="block text-emerald-700 dark:text-emerald-300 mb-1">الدورة الحميدة للاقتصاد</strong>
+            الأموال ← الاستثمار ← التوظيف ← الاستهلاك ← الإيرادات الضريبية.
+          </div>
+          <div className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-indigo-100/70 dark:border-slate-800">
+            <strong className="block text-emerald-700 dark:text-emerald-300 mb-1">مقادير الزكاة المعتمدة</strong>
+            2.5% للنقود وعروض التجارة، 10% للزروع بمطر، 5% للزروع بآلة.
+          </div>
+          <div className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-indigo-100/70 dark:border-slate-800">
+            <strong className="block text-emerald-700 dark:text-emerald-300 mb-1">التمويل المباشر vs غير المباشر</strong>
+            المباشر عبر البورصة (أسهم/سندات)، وغير المباشر عبر البنوك الوسيطة.
+          </div>
+          <div className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-indigo-100/70 dark:border-slate-800">
+            <strong className="block text-emerald-700 dark:text-emerald-300 mb-1">قاعدة 72 والفرصة البديلة</strong>
+            سنوات التضاعف ≈ 72 ÷ نسبة الفائدة؛ والفرصة البديلة هي أفضل بديل مُضحّى به.
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function FeaturesFullPage({
   onGoToChat,
