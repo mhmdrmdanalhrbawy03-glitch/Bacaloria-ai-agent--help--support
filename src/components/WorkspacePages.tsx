@@ -58,6 +58,7 @@ import {
   updateFeedbackEntryAdmin,
   updateSupportThreadStatusAdmin,
 } from '../lib/firebase';
+import { UserAvatar } from './UserAvatar';
 import {
   ADMIN_EMAIL,
   type FeedbackCategory,
@@ -1632,18 +1633,12 @@ export function FeedbackAndRatingsPage({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    {item.userPhotoURL ? (
-                      <img
-                        src={item.userPhotoURL}
-                        alt={item.userName}
-                        referrerPolicy="no-referrer"
-                        className="w-8 h-8 rounded-full object-cover shrink-0"
-                      />
-                    ) : (
-                      <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-950 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center shrink-0">
-                        <UserIcon className="w-4 h-4" />
-                      </div>
-                    )}
+                    <UserAvatar
+                      src={item.userPhotoURL}
+                      name={item.userName}
+                      sizeClass="w-8 h-8"
+                      fallbackIcon={<UserIcon className="w-4 h-4" />}
+                    />
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
                         {item.userName}
@@ -1828,7 +1823,7 @@ export function AdminDashboardPage({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-[600px] lg:min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 gap-4 overflow-hidden">
+    <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-5 gap-4 xl:overflow-hidden">
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 dark:border-slate-800 pb-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#5028E0] dark:text-indigo-300">
@@ -1984,18 +1979,13 @@ export function AdminDashboardPage({
                         : 'bg-transparent border-transparent hover:bg-white/80 dark:hover:bg-slate-800/50'
                     }`}
                   >
-                    {thread.userPhotoURL ? (
-                      <img
-                        src={thread.userPhotoURL}
-                        alt={thread.userName}
-                        referrerPolicy="no-referrer"
-                        className="w-9 h-9 rounded-full object-cover shrink-0"
-                      />
-                    ) : (
-                      <div className="w-9 h-9 rounded-full bg-indigo-100 dark:bg-indigo-950 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center shrink-0">
-                        <UserIcon className="w-4 h-4" />
-                      </div>
-                    )}
+                    <UserAvatar
+                      src={thread.userPhotoURL}
+                      name={thread.userName}
+                      sizeClass="w-9 h-9"
+                      textClass="text-xs"
+                      fallbackIcon={<UserIcon className="w-4 h-4" />}
+                    />
 
                     <div className="flex-1 min-w-0 space-y-0.5">
                       <div className="flex items-center justify-between gap-1.5">
@@ -2065,6 +2055,7 @@ export function AdminDashboardPage({
                     viewerRole="admin"
                     headerTitle={activeThread.userName}
                     headerSubtitle={`${activeThread.userEmail} · محادثة مباشرة`}
+                    otherUserPhotoUrl={activeThread.userPhotoURL}
                     hasUnreadForViewer={activeThread.unreadByAdmin}
                     emptyStateText="لا توجد رسائل في هذه المحادثة بعد."
                   />
@@ -2124,18 +2115,14 @@ export function AdminDashboardPage({
                     key={u.uid}
                     className="p-4 rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 flex items-start gap-3.5"
                   >
-                    {u.photoURL ? (
-                      <img
-                        src={u.photoURL}
-                        alt={u.displayName}
-                        referrerPolicy="no-referrer"
-                        className="w-11 h-11 rounded-full object-cover shrink-0 border border-indigo-200 dark:border-slate-700"
-                      />
-                    ) : (
-                      <div className="w-11 h-11 rounded-full bg-indigo-100 dark:bg-indigo-950 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center shrink-0">
-                        <UserIcon className="w-5 h-5" />
-                      </div>
-                    )}
+                    <UserAvatar
+                      src={u.photoURL}
+                      name={u.displayName}
+                      sizeClass="w-11 h-11"
+                      textClass="text-sm"
+                      className="border border-indigo-200 dark:border-slate-700"
+                      fallbackIcon={<UserIcon className="w-5 h-5" />}
+                    />
 
                     <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex items-center justify-between gap-2">
@@ -2386,6 +2373,12 @@ export function AdminDashboardPage({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
+                        <UserAvatar
+                          src={item.userPhotoURL}
+                          name={item.userName}
+                          sizeClass="w-8 h-8"
+                          fallbackIcon={<UserIcon className="w-4 h-4" />}
+                        />
                         <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
                           {item.userName}
                         </span>

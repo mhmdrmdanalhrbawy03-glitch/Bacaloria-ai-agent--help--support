@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -11,21 +13,26 @@ import {
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowLeft,
+  Atom,
   Bell,
   BookOpen,
   Brain,
+  Calculator,
   CheckCircle2,
   ChevronDown,
   Code2,
   Download,
   FileText,
   Film,
+  FlaskConical,
   Globe,
   GraduationCap,
   Headphones,
   HelpCircle,
   Home,
   Image as ImageIcon,
+  Landmark,
+  Languages,
   LayoutGrid,
   LifeBuoy,
   Lightbulb,
@@ -57,6 +64,7 @@ import {
   createConversationDoc,
   deleteConversationDoc,
   fetchConversationMessages,
+  resolveUserPhotoUrl,
   saveMessageDoc,
   signInWithGooglePopup,
   signOutUser,
@@ -94,13 +102,7 @@ import {
 import { Sidebar, type SidebarTab } from './components/Sidebar';
 import { MessageBubble } from './components/MessageBubble';
 import { VoiceControls } from './components/VoiceControls';
-import {
-  AdminDashboardPage,
-  FaqFullPage,
-  FeaturesFullPage,
-  FeedbackAndRatingsPage,
-  SupportFullPage,
-} from './components/WorkspacePages';
+import { UserAvatar } from './components/UserAvatar';
 import {
   BooksArtwork,
   HeadphonesArtwork,
@@ -108,7 +110,105 @@ import {
   StopwatchArtwork,
 } from './components/FeatureCardArtwork';
 
+const LazyFeaturesFullPage = lazy(() =>
+  import('./components/WorkspacePages').then((m) => ({ default: m.FeaturesFullPage }))
+);
+const LazyFaqFullPage = lazy(() =>
+  import('./components/WorkspacePages').then((m) => ({ default: m.FaqFullPage }))
+);
+const LazySupportFullPage = lazy(() =>
+  import('./components/WorkspacePages').then((m) => ({ default: m.SupportFullPage }))
+);
+const LazyFeedbackAndRatingsPage = lazy(() =>
+  import('./components/WorkspacePages').then((m) => ({ default: m.FeedbackAndRatingsPage }))
+);
+const LazyAdminDashboardPage = lazy(() =>
+  import('./components/WorkspacePages').then((m) => ({ default: m.AdminDashboardPage }))
+);
+
 const HERO_IMAGE_URL = '/src/assets/images/hero_ai_tutor_banner_1797190838475.jpg';
+
+const MSG_IMG_CACHE_KEY = 'moeen_msg_imgs_v1';
+const MAX_CACHED_MSG_IMGS = 12;
+
+async function createThumbDataUrl(previewUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve('');
+    img.onload = () => {
+      const maxDim = 480;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve('');
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL('image/jpeg', 0.68));
+    };
+    img.src = previewUrl;
+  });
+}
+
+async function cacheMessageImageThumbs(msgId: string, atts: LocalAttachment[]) {
+  const imgs = atts.filter((a) => a.kind === 'image' && a.previewUrl);
+  if (imgs.length === 0) return;
+  try {
+    const compact: LocalAttachment[] = [];
+    for (const imgAtt of imgs.slice(0, 3)) {
+      const thumbUrl =
+        imgAtt.previewUrl!.length <= 95000
+          ? imgAtt.previewUrl!
+          : await createThumbDataUrl(imgAtt.previewUrl!);
+      if (!thumbUrl || thumbUrl.length > 140000) continue;
+      compact.push({
+        id: imgAtt.id,
+        name: imgAtt.name,
+        mimeType: 'image/jpeg',
+        sizeBytes: imgAtt.sizeBytes,
+        data: '',
+        previewUrl: thumbUrl,
+        kind: 'image',
+      });
+    }
+    if (compact.length === 0) return;
+    const raw = localStorage.getItem(MSG_IMG_CACHE_KEY);
+    const map: Record<string, LocalAttachment[]> = raw ? JSON.parse(raw) : {};
+    map[msgId] = compact;
+    const keys = Object.keys(map);
+    if (keys.length > MAX_CACHED_MSG_IMGS) {
+      for (const oldKey of keys.slice(0, keys.length - MAX_CACHED_MSG_IMGS)) {
+        delete map[oldKey];
+      }
+    }
+    localStorage.setItem(MSG_IMG_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function loadCachedMessageImageThumbs(msgId: string): LocalAttachment[] | undefined {
+  try {
+    const raw = localStorage.getItem(MSG_IMG_CACHE_KEY);
+    if (!raw) return undefined;
+    const map = JSON.parse(raw) as Record<string, LocalAttachment[]>;
+    return Array.isArray(map[msgId]) && map[msgId].length > 0 ? map[msgId] : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string; samplePrompt: string }[] = [
   {
@@ -119,7 +219,7 @@ const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string; samplePrompt: 
   {
     id: 'math',
     label: 'الرياضيات',
-    samplePrompt: 'احسب التكامل المحدد $\\int_0^1 x e^{x^2} dx$ خطوة بخطوة مع التحقق من النتيجة النهائية.',
+    samplePrompt: 'احسب التكامل المحدد ∫ x · e^(x²) dx من 0 إلى 1 خطوة بخطوة مع التحقق من النتيجة النهائية.',
   },
   {
     id: 'physics',
@@ -129,7 +229,7 @@ const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string; samplePrompt: 
   {
     id: 'chemistry',
     label: 'الكيمياء',
-    samplePrompt: 'اشرح كيفية حساب pH محلول حمض ضعيف تركيزه $0.1\\text{ mol/L}$ وثابت حموضته $K_a = 1.8 \\times 10^{-5}$.',
+    samplePrompt: 'اشرح كيفية حساب pH محلول حمض ضعيف تركيزه 0.1 mol/L وثابت حموضته Ka = 1.8 × 10^-5.',
   },
   {
     id: 'biology',
@@ -160,6 +260,104 @@ const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string; samplePrompt: 
     id: 'cs',
     label: 'البرمجة',
     samplePrompt: 'اشرح خوارزمية البحث الثنائي (Binary Search) مع كود Python نظيف وتحليل التعقيد الزمني.',
+  },
+];
+
+const QUICK_START_CARDS: {
+  id: string;
+  subject: BaccalaureateSubject;
+  badge: string;
+  title: string;
+  preview: string;
+  prompt: string;
+  icon: typeof Atom;
+  cardCls: string;
+  iconBoxCls: string;
+  badgeCls: string;
+}[] = [
+  {
+    id: 'qs-physics',
+    subject: 'physics',
+    badge: 'الفيزياء',
+    title: 'مسألة ميكانيك بالخطوات',
+    preview: 'جسم كتلته 2 كغ ينزلق على مستوى مائل بزاوية 30° — احسب التسارع ورد الفعل.',
+    prompt:
+      'ينزلق جسم كتلته 2 كغ على مستوى مائل بزاوية 30 درجة دون احتكاك. احسب تسارع الجسم ورد فعل السطح (g = 9.8 m/s²).',
+    icon: Atom,
+    cardCls:
+      'border-sky-200/80 dark:border-sky-900/50 bg-gradient-to-br from-sky-50/70 via-white to-white dark:from-sky-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-sky-400',
+    iconBoxCls: 'bg-sky-100 dark:bg-sky-950/80 text-sky-600 dark:text-sky-300',
+    badgeCls: 'text-sky-700 dark:text-sky-300',
+  },
+  {
+    id: 'qs-math',
+    subject: 'math',
+    badge: 'الرياضيات',
+    title: 'تحليل دالة أسية والنهايات',
+    preview: 'ادرس تغيرات الدالة (x² - 1)eˣ مع حساب النهايات وإعداد جدول التغيرات.',
+    prompt:
+      'ادرس تغيرات الدالة f(x) = (x² - 1)e^x واحسب نهاياتها عند الأطراف مع جدول التغيرات.',
+    icon: Calculator,
+    cardCls:
+      'border-indigo-200/80 dark:border-indigo-900/50 bg-gradient-to-br from-indigo-50/70 via-white to-white dark:from-indigo-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-indigo-400',
+    iconBoxCls: 'bg-indigo-100 dark:bg-indigo-950/80 text-[#5028E0] dark:text-indigo-300',
+    badgeCls: 'text-[#5028E0] dark:text-indigo-300',
+  },
+  {
+    id: 'qs-arabic',
+    subject: 'arabic',
+    badge: 'اللغة العربية',
+    title: 'إعراب مفصل وبلاغة',
+    preview: 'أعرب الجملة: (العلمُ نورٌ يهدي الطالبَ إلى النجاحِ) بالتشكيل وتحديد البيان.',
+    prompt:
+      'أعرب الجملة التالية إعراباً تفصيلياً مع التشكيل والبيان: (العلمُ نورٌ يهدي الطالبَ إلى النجاحِ).',
+    icon: BookOpen,
+    cardCls:
+      'border-emerald-200/80 dark:border-emerald-900/50 bg-gradient-to-br from-emerald-50/70 via-white to-white dark:from-emerald-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-emerald-400',
+    iconBoxCls: 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300',
+    badgeCls: 'text-emerald-700 dark:text-emerald-300',
+  },
+  {
+    id: 'qs-history',
+    subject: 'history',
+    badge: 'التاريخ',
+    title: 'ترتيب الأحداث الزمني بدقة',
+    preview: 'رتّب معاهدة فرساي وأزمة كوبا ومؤتمري يالطا وباندونغ مع السنوات والنتائج.',
+    prompt:
+      'رتّب الأحداث التاريخية التالية من الأقدم إلى الأحدث مع ذكر السنة الدقيقة لكل حدث ونتيجته: معاهدة فرساي، أزمة الصواريخ الكوبية، مؤتمر يالطا، مؤتمر باندونغ.',
+    icon: Landmark,
+    cardCls:
+      'border-amber-200/80 dark:border-amber-900/50 bg-gradient-to-br from-amber-50/70 via-white to-white dark:from-amber-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-amber-400',
+    iconBoxCls: 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300',
+    badgeCls: 'text-amber-700 dark:text-amber-300',
+  },
+  {
+    id: 'qs-languages',
+    subject: 'languages',
+    badge: 'الإنجليزية',
+    title: 'قواعد الأزمنة مع أمثلة مترجمة',
+    preview: 'اشرح الفرق بين Present Perfect و Past Simple بأربع جمل عملية مترجمة.',
+    prompt:
+      'اشرح الفرق بين Present Perfect و Past Simple في الإنجليزية مع 4 أمثلة مترجمة.',
+    icon: Languages,
+    cardCls:
+      'border-violet-200/80 dark:border-violet-900/50 bg-gradient-to-br from-violet-50/70 via-white to-white dark:from-violet-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-violet-400',
+    iconBoxCls: 'bg-violet-100 dark:bg-violet-950/80 text-violet-700 dark:text-violet-300',
+    badgeCls: 'text-violet-700 dark:text-violet-300',
+  },
+  {
+    id: 'qs-chemistry',
+    subject: 'chemistry',
+    badge: 'الكيمياء',
+    title: 'حساب pH الأحماض الضعيفة',
+    preview: 'احسب pH محلول حمض ضعيف تركيزه 0.1 mol/L بخطوات واضحة وقانون ثابت التأين.',
+    prompt:
+      'اشرح كيفية حساب pH محلول حمض ضعيف تركيزه 0.1 mol/L وثابت حموضته Ka = 1.8 × 10^-5 خطوة بخطوة.',
+    icon: FlaskConical,
+    cardCls:
+      'border-teal-200/80 dark:border-teal-900/50 bg-gradient-to-br from-teal-50/70 via-white to-white dark:from-teal-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-teal-400',
+    iconBoxCls: 'bg-teal-100 dark:bg-teal-950/80 text-teal-700 dark:text-teal-300',
+    badgeCls: 'text-teal-700 dark:text-teal-300',
   },
 ];
 
@@ -605,7 +803,16 @@ export default function App() {
     setActiveTab('home');
     try {
       const loaded = await fetchConversationMessages(id, user.uid);
-      setMessages(loaded);
+      const hydrated = loaded.map((m) => {
+        if (m.role === 'user' && (!m.localAttachments || m.localAttachments.length === 0)) {
+          const cachedImgs = loadCachedMessageImageThumbs(m.id);
+          if (cachedImgs) {
+            return { ...m, localAttachments: cachedImgs };
+          }
+        }
+        return m;
+      });
+      setMessages(hydrated);
       const conv = conversations.find((c) => c.id === id);
       if (conv && (conv.mode === 'chat' || conv.mode === 'baccalaureate')) {
         setMode(conv.mode);
@@ -814,6 +1021,10 @@ export default function App() {
     let usedModel: string = activeModelLabel;
 
     try {
+      if (currentAttachments.some((a) => a.kind === 'image' && a.previewUrl)) {
+        void cacheMessageImageThumbs(userMsg.id, currentAttachments);
+      }
+
       if (user && appendUserMessage) {
         const hadExistingUnsaved = !convId && baseMessages.length > 0;
         convId = await ensureConversationInCloud(
@@ -1169,7 +1380,7 @@ export default function App() {
   const shellHeightClass = isActiveChat
     ? 'h-[100dvh] overflow-hidden'
     : isDesktopFullHeightTab
-      ? 'min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden'
+      ? 'min-h-[100dvh] xl:h-[100dvh] xl:overflow-hidden'
       : 'min-h-[100dvh] overflow-x-clip';
 
   const navigateFromHeader = (tab: SidebarTab) => {
@@ -1207,9 +1418,9 @@ export default function App() {
 
       {/* Cosmic Royal Top Header Bar — Safe & Full Icons on All Viewports */}
       <header className="sticky top-0 z-30 shrink-0 w-full max-w-full bg-gradient-to-l from-[#100938] via-[#1B1254] to-[#241670] text-white border-b border-white/10 shadow-md">
-        <div className="max-w-[1440px] w-full min-w-0 mx-auto h-[60px] sm:h-16 px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] flex items-center justify-between gap-1.5 sm:gap-3">
+        <div className="max-w-[1600px] w-full min-w-0 mx-auto h-[60px] sm:h-16 px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] flex items-center justify-between gap-1.5 sm:gap-2.5">
           {/* Zone 1: 3-Bar Sidebar Drawer Toggle + Cosmic Brand Mark */}
-          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
@@ -1235,17 +1446,17 @@ export default function App() {
                 <span className="text-sm sm:text-lg font-extrabold tracking-tight text-white block truncate">
                   مُعِين AI
                 </span>
-                <span className="hidden sm:block text-[10px] text-indigo-200/80 font-medium truncate">
+                <span className="hidden xl:block text-[10px] text-indigo-200/80 font-medium truncate">
                   مساعدك الذكي المجاني
                 </span>
               </div>
             </button>
           </div>
 
-          {/* Zone 2: Mockup Cosmic Navigation & Interactive Dropdowns (Desktop & Tablets >= 1024px) */}
+          {/* Zone 2: Cosmic Navigation & Interactive Dropdowns (Desktop & Large Tablets >= 1024px) */}
           <nav
             ref={headerMenusRef}
-            className="hidden lg:flex items-center gap-1.5 xl:gap-2.5 text-xs xl:text-sm font-semibold min-w-0"
+            className="hidden lg:flex items-center gap-1 xl:gap-2 text-xs xl:text-sm font-semibold min-w-0"
             aria-label="التنقل الرئيسي"
           >
             <button
@@ -1513,18 +1724,14 @@ export default function App() {
                   onClick={() => setActiveTab(isAdmin ? 'admin' : 'settings')}
                   className="inline-flex items-center gap-1.5 sm:gap-2 pl-2.5 sm:pl-3 pr-1 py-0.5 sm:py-1 rounded-full bg-gradient-to-l from-[#5B2EFF] to-[#7E52FF] hover:brightness-110 text-white text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap shrink-0"
                 >
-                  {user.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={user.displayName || 'حسابي'}
-                      referrerPolicy="no-referrer"
-                      className="w-6 h-6 rounded-full object-cover shrink-0"
-                    />
-                  ) : (
-                    <span className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-                      <UserIcon className="w-3.5 h-3.5 shrink-0" />
-                    </span>
-                  )}
+                  <UserAvatar
+                    src={resolveUserPhotoUrl(user)}
+                    name={user.displayName || user.email || 'حسابي'}
+                    alt={user.displayName || 'حسابي'}
+                    sizeClass="w-6 h-6"
+                    textClass="text-[11px]"
+                    fallbackIcon={<UserIcon className="w-3.5 h-3.5 shrink-0" />}
+                  />
                   <span className="max-w-[4.5rem] sm:max-w-none truncate">
                     {isAdmin ? 'الإدارة' : 'حسابي'}
                   </span>
@@ -1580,7 +1787,7 @@ export default function App() {
       </header>
 
       {/* Main Body */}
-      <div className="flex-1 flex min-h-0 max-w-[1440px] w-full mx-auto">
+      <div className="flex-1 flex min-h-0 max-w-[1600px] w-full mx-auto">
         <Sidebar
           isOpen={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
@@ -1599,49 +1806,89 @@ export default function App() {
           onRenameConversation={handleRenameConversation}
         />
 
-        <div className="flex-1 flex min-w-0 min-h-0 p-2.5 sm:p-4 gap-4">
-          <main className="flex-1 flex flex-col min-w-0 min-h-0 gap-3.5">
+        <div className="flex-1 flex min-w-0 min-h-0 p-2 sm:p-3.5 gap-3">
+          <main className="flex-1 flex flex-col min-w-0 min-h-0 gap-3">
             {activeTab === 'features' ? (
-              <FeaturesFullPage
-                onGoToChat={(m) => {
-                  setMode(m);
-                  setActiveTab('home');
-                }}
-                onOpenPicker={openPickerWithAccept}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex items-center justify-center rounded-2xl bg-white dark:bg-[#11162A] border border-indigo-100 dark:border-slate-800 p-12">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#5028E0]" />
+                  </div>
+                }
+              >
+                <LazyFeaturesFullPage
+                  onGoToChat={(m) => {
+                    setMode(m);
+                    setActiveTab('home');
+                  }}
+                  onOpenPicker={openPickerWithAccept}
+                />
+              </Suspense>
             ) : activeTab === 'ratings' || activeTab === 'feedback' ? (
-              <FeedbackAndRatingsPage
-                user={user}
-                isSigningIn={isSigningIn}
-                onSignIn={handleSignIn}
-                ratings={platformRatings}
-                userRating={userOwnRating}
-                entries={userFeedbackEntries}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex items-center justify-center rounded-2xl bg-white dark:bg-[#11162A] border border-indigo-100 dark:border-slate-800 p-12">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#5028E0]" />
+                  </div>
+                }
+              >
+                <LazyFeedbackAndRatingsPage
+                  user={user}
+                  isSigningIn={isSigningIn}
+                  onSignIn={handleSignIn}
+                  ratings={platformRatings}
+                  userRating={userOwnRating}
+                  entries={userFeedbackEntries}
+                />
+              </Suspense>
             ) : activeTab === 'faq' ? (
-              <FaqFullPage
-                onGoToSupport={() => setActiveTab('support')}
-                onGoToChat={() => setActiveTab('home')}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex items-center justify-center rounded-2xl bg-white dark:bg-[#11162A] border border-indigo-100 dark:border-slate-800 p-12">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#5028E0]" />
+                  </div>
+                }
+              >
+                <LazyFaqFullPage
+                  onGoToSupport={() => setActiveTab('support')}
+                  onGoToChat={() => setActiveTab('home')}
+                />
+              </Suspense>
             ) : activeTab === 'support' ? (
-              <SupportFullPage
-                user={user}
-                isSigningIn={isSigningIn}
-                onSignIn={handleSignIn}
-                supportThread={userSupportThread}
-                tickets={userTickets}
-                onOpenAdmin={isAdmin ? () => setActiveTab('admin') : undefined}
-                onGoToFeedback={() => setActiveTab('feedback')}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex items-center justify-center rounded-2xl bg-white dark:bg-[#11162A] border border-indigo-100 dark:border-slate-800 p-12">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#5028E0]" />
+                  </div>
+                }
+              >
+                <LazySupportFullPage
+                  user={user}
+                  isSigningIn={isSigningIn}
+                  onSignIn={handleSignIn}
+                  supportThread={userSupportThread}
+                  tickets={userTickets}
+                  onOpenAdmin={isAdmin ? () => setActiveTab('admin') : undefined}
+                  onGoToFeedback={() => setActiveTab('feedback')}
+                />
+              </Suspense>
             ) : activeTab === 'admin' ? (
-              <AdminDashboardPage
-                user={user}
-                supportThreads={adminSupportThreads}
-                tickets={adminTickets}
-                users={adminUsers}
-                feedbackEntries={adminFeedbackEntries}
-                platformRatings={adminRatings}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex items-center justify-center rounded-2xl bg-white dark:bg-[#11162A] border border-indigo-100 dark:border-slate-800 p-12">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#5028E0]" />
+                  </div>
+                }
+              >
+                <LazyAdminDashboardPage
+                  user={user}
+                  supportThreads={adminSupportThreads}
+                  tickets={adminTickets}
+                  users={adminUsers}
+                  feedbackEntries={adminFeedbackEntries}
+                  platformRatings={adminRatings}
+                />
+              </Suspense>
             ) : activeTab === 'files' ? (
               <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-5 sm:p-6 space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1921,9 +2168,9 @@ export default function App() {
                       aria-hidden="true"
                     />
 
-                    <div className="relative z-10 p-5 sm:p-8 md:pl-[36%] lg:pl-[38%] space-y-4">
-                      <div className="space-y-1.5">
-                        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-tight text-balance">
+                    <div className="relative z-10 p-4 sm:p-6 md:pl-[33%] lg:pl-[34%] space-y-3">
+                      <div className="space-y-1">
+                        <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold leading-tight text-balance">
                           مساعدك الذكي <span className="text-sky-300">في كل وقت</span>
                         </h1>
                         <p className="text-xs sm:text-sm text-indigo-100/95 leading-relaxed max-w-xl">
@@ -1931,11 +2178,12 @@ export default function App() {
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2 bg-white rounded-full p-1.5 pr-4 shadow-xl max-w-xl border border-white/60">
+                      <div className="flex items-center gap-2 bg-white rounded-full p-1 pr-3.5 shadow-xl max-w-xl border border-white/60">
                         <Sparkles className="w-4 h-4 text-[#5B2EFF] shrink-0" />
                         <input
                           type="text"
                           value={heroPrompt}
+                          onFocus={() => void import('./components/MarkdownRenderer')}
                           onChange={(e) => setHeroPrompt(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
@@ -1949,7 +2197,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={handleHeroSubmit}
-                          className="w-10 h-10 rounded-full bg-gradient-to-l from-[#5028E0] to-[#744BF7] hover:from-[#4320C7] hover:to-[#5B35EB] text-white flex items-center justify-center shrink-0 transition-transform active:scale-95 shadow-md"
+                          className="w-9 h-9 rounded-full bg-gradient-to-l from-[#5028E0] to-[#744BF7] hover:from-[#4320C7] hover:to-[#5B35EB] text-white flex items-center justify-center shrink-0 transition-transform active:scale-95 shadow-md"
                           aria-label="إرسال السؤال"
                         >
                           <Send className="w-4 h-4" />
@@ -1960,7 +2208,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => openPickerWithAccept('image/*')}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1454]/75 hover:bg-[#5B2EFF]/85 border border-white/25 text-white text-xs font-semibold transition-colors whitespace-nowrap backdrop-blur-xs"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1C1454]/75 hover:bg-[#5B2EFF]/85 border border-white/25 text-white text-xs font-semibold transition-colors whitespace-nowrap backdrop-blur-xs"
                         >
                           <ImageIcon className="w-3.5 h-3.5 text-sky-300" />
                           <span>حل تمرين من صورة</span>
@@ -1972,7 +2220,7 @@ export default function App() {
                             setInputText('اشرح لي الدرس التالي بأسلوب مبسط مع أمثلة: ');
                             textareaRef.current?.focus();
                           }}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1454]/75 hover:bg-[#5B2EFF]/85 border border-white/25 text-white text-xs font-semibold transition-colors whitespace-nowrap backdrop-blur-xs"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1C1454]/75 hover:bg-[#5B2EFF]/85 border border-white/25 text-white text-xs font-semibold transition-colors whitespace-nowrap backdrop-blur-xs"
                         >
                           <BookOpen className="w-3.5 h-3.5 text-indigo-300" />
                           <span>شرح أي درس</span>
@@ -1984,7 +2232,7 @@ export default function App() {
                             setInputText('لخّص النص التالي في نقاط واضحة ومرتبة:\n');
                             textareaRef.current?.focus();
                           }}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1454]/75 hover:bg-[#5B2EFF]/85 border border-white/25 text-white text-xs font-semibold transition-colors whitespace-nowrap backdrop-blur-xs"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1C1454]/75 hover:bg-[#5B2EFF]/85 border border-white/25 text-white text-xs font-semibold transition-colors whitespace-nowrap backdrop-blur-xs"
                         >
                           <Lightbulb className="w-3.5 h-3.5 text-amber-300" />
                           <span>تلخيص نص طويل</span>
@@ -2179,16 +2427,16 @@ export default function App() {
                   </div>
 
                   {/* Messages or Landing Showcase Area */}
-                  <div className={`px-3.5 sm:px-6 py-5 ${isActiveChat ? 'flex-1 overflow-y-auto' : ''}`}>
+                  <div className={`px-3 sm:px-5 py-3.5 sm:py-4 ${isActiveChat ? 'flex-1 overflow-y-auto' : ''}`}>
                     {loadingMessages ? (
                       <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-slate-500">
                         <Loader2 className="w-6 h-6 animate-spin text-[#5028E0]" />
                         <span className="text-sm">جاري تحميل المحادثة...</span>
                       </div>
                     ) : messages.length === 0 ? (
-                      <div className="space-y-6">
+                      <div className="space-y-4">
                         {/* 4 Pastel Feature Cards matching Mockup */}
-                        <div className="space-y-3">
+                        <div className="space-y-2.5">
                           <div className="flex items-center justify-between px-1 text-xs sm:text-sm">
                             <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
                               <Sparkles className="w-4 h-4 text-[#5028E0] dark:text-indigo-400" />
@@ -2204,7 +2452,7 @@ export default function App() {
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             {/* Card 1: Warm Peach / Amber */}
                             <button
                               type="button"
@@ -2212,10 +2460,10 @@ export default function App() {
                                 setModel('gemini-3.5-flash-lite');
                                 textareaRef.current?.focus();
                               }}
-                              className="group text-right p-4 rounded-2xl border border-amber-200/80 dark:border-amber-800/40 bg-gradient-to-br from-[#FFF6E8] to-[#FFEAD0] dark:from-amber-950/35 dark:to-slate-900/90 hover:border-amber-400 hover:shadow-md transition-all flex flex-col justify-between gap-3"
+                              className="group text-right p-3.5 rounded-2xl border border-amber-200/80 dark:border-amber-800/40 bg-gradient-to-br from-[#FFF6E8] to-[#FFEAD0] dark:from-amber-950/35 dark:to-slate-900/90 hover:border-amber-400 hover:shadow-md transition-all flex flex-col justify-between gap-2.5"
                             >
                               <div className="flex items-start justify-between gap-2">
-                                <div className="space-y-1.5 min-w-0">
+                                <div className="space-y-1 min-w-0">
                                   <div className="text-sm font-extrabold text-slate-900 dark:text-white">
                                     إجابة فورية ودقيقة
                                   </div>
@@ -2226,7 +2474,7 @@ export default function App() {
                                 <StopwatchArtwork />
                               </div>
 
-                              <div className="flex items-center justify-between pt-1">
+                              <div className="flex items-center justify-between pt-0.5">
                                 <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
                                   تفعيل الوضع السريع
                                 </span>
@@ -2243,10 +2491,10 @@ export default function App() {
                                 setSubject('arabic');
                                 textareaRef.current?.focus();
                               }}
-                              className="group text-right p-4 rounded-2xl border border-violet-200/80 dark:border-violet-800/40 bg-gradient-to-br from-[#F4EEFF] to-[#E6DAFF] dark:from-violet-950/35 dark:to-slate-900/90 hover:border-violet-400 hover:shadow-md transition-all flex flex-col justify-between gap-3"
+                              className="group text-right p-3.5 rounded-2xl border border-violet-200/80 dark:border-violet-800/40 bg-gradient-to-br from-[#F4EEFF] to-[#E6DAFF] dark:from-violet-950/35 dark:to-slate-900/90 hover:border-violet-400 hover:shadow-md transition-all flex flex-col justify-between gap-2.5"
                             >
                               <div className="flex items-start justify-between gap-2">
-                                <div className="space-y-1.5 min-w-0">
+                                <div className="space-y-1 min-w-0">
                                   <div className="text-sm font-extrabold text-slate-900 dark:text-white">
                                     العربية والإنجليزية والمواد
                                   </div>
@@ -2257,7 +2505,7 @@ export default function App() {
                                 <BooksArtwork />
                               </div>
 
-                              <div className="flex items-center justify-between pt-1">
+                              <div className="flex items-center justify-between pt-0.5">
                                 <span className="text-[11px] font-bold text-violet-700 dark:text-violet-300">
                                   اختر المادة وابدأ
                                 </span>
@@ -2271,10 +2519,10 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => textareaRef.current?.focus()}
-                              className="group text-right p-4 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/40 bg-gradient-to-br from-[#EAFAF3] to-[#D4F5E5] dark:from-emerald-950/35 dark:to-slate-900/90 hover:border-emerald-400 hover:shadow-md transition-all flex flex-col justify-between gap-3"
+                              className="group text-right p-3.5 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/40 bg-gradient-to-br from-[#EAFAF3] to-[#D4F5E5] dark:from-emerald-950/35 dark:to-slate-900/90 hover:border-emerald-400 hover:shadow-md transition-all flex flex-col justify-between gap-2.5"
                             >
                               <div className="flex items-start justify-between gap-2">
-                                <div className="space-y-1.5 min-w-0">
+                                <div className="space-y-1 min-w-0">
                                   <div className="text-sm font-extrabold text-slate-900 dark:text-white">
                                     تسميع صوتي ذكي
                                   </div>
@@ -2285,7 +2533,7 @@ export default function App() {
                                 <HeadphonesArtwork />
                               </div>
 
-                              <div className="flex items-center justify-between pt-1">
+                              <div className="flex items-center justify-between pt-0.5">
                                 <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                                   جرّب التسميع الصوتي
                                 </span>
@@ -2301,10 +2549,10 @@ export default function App() {
                               onClick={() =>
                                 openPickerWithAccept('image/*,video/*,application/pdf,.txt,.md,.csv,.py,.js,.ts')
                               }
-                              className="group text-right p-4 rounded-2xl border border-sky-200/80 dark:border-sky-800/40 bg-gradient-to-br from-[#EDF5FF] to-[#D8E9FF] dark:from-sky-950/35 dark:to-slate-900/90 hover:border-sky-400 hover:shadow-md transition-all flex flex-col justify-between gap-3"
+                              className="group text-right p-3.5 rounded-2xl border border-sky-200/80 dark:border-sky-800/40 bg-gradient-to-br from-[#EDF5FF] to-[#D8E9FF] dark:from-sky-950/35 dark:to-slate-900/90 hover:border-sky-400 hover:shadow-md transition-all flex flex-col justify-between gap-2.5"
                             >
                               <div className="flex items-start justify-between gap-2">
-                                <div className="space-y-1.5 min-w-0">
+                                <div className="space-y-1 min-w-0">
                                   <div className="text-sm font-extrabold text-slate-900 dark:text-white">
                                     تحليل الصور وملفات PDF
                                   </div>
@@ -2315,7 +2563,7 @@ export default function App() {
                                 <PdfDocumentArtwork />
                               </div>
 
-                              <div className="flex items-center justify-between pt-1">
+                              <div className="flex items-center justify-between pt-0.5">
                                 <span className="text-[11px] font-bold text-sky-700 dark:text-sky-300">
                                   ارفع صورة أو ملفاً
                                 </span>
@@ -2327,11 +2575,12 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Quick Start Examples */}
+                        {/* Redesigned Quick Start Cards */}
                         <div className="space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 px-1">
-                            <span className="font-bold text-slate-700 dark:text-slate-200">
-                              جرّب سؤالاً فورياً أو ابدأ الآن
+                            <span className="font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                              <Lightbulb className="w-4 h-4 text-amber-500" />
+                              <span>جرّب سؤالاً فورياً أو ابدأ الآن</span>
                             </span>
                             {!user && (
                               <span className="text-[#5028E0] dark:text-indigo-300 font-semibold">
@@ -2342,124 +2591,68 @@ export default function App() {
                             )}
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSubject('physics');
-                                void handleSend(SUBJECT_OPTIONS[2].samplePrompt);
-                              }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
-                            >
-                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
-                                مسألة فيزياء بالخطوات
-                              </div>
-                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                                {SUBJECT_OPTIONS[2].samplePrompt}
-                              </p>
-                            </button>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+                            {QUICK_START_CARDS.map((card) => {
+                              const CardIcon = card.icon;
+                              return (
+                                <button
+                                  key={card.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSubject(card.subject);
+                                    void handleSend(card.prompt);
+                                  }}
+                                  className={`group text-right p-3.5 rounded-2xl border shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-2.5 ${card.cardCls}`}
+                                >
+                                  <div className="flex items-start gap-2.5">
+                                    <span
+                                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 ${card.iconBoxCls}`}
+                                    >
+                                      <CardIcon className="w-4 h-4" />
+                                    </span>
+                                    <div className="min-w-0 space-y-1">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className={`text-[11px] font-bold ${card.badgeCls}`}>
+                                          {card.badge}
+                                        </span>
+                                      </div>
+                                      <div className="text-xs sm:text-[13px] font-extrabold text-slate-900 dark:text-white leading-snug">
+                                        {card.title}
+                                      </div>
+                                      <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
+                                        {card.preview}
+                                      </p>
+                                    </div>
+                                  </div>
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSubject('math');
-                                void handleSend(
-                                  'ادرس تغيرات الدالة f(x) = (x² - 1)e^x واحسب نهاياتها عند الأطراف مع جدول التغيرات.'
-                                );
-                              }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
-                            >
-                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
-                                تحليل دالة في الرياضيات
-                              </div>
-                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                                ادرس تغيرات الدالة f(x) = (x² - 1)e^x واحسب نهاياتها عند الأطراف.
-                              </p>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSubject('arabic');
-                                void handleSend(
-                                  'أعرب الجملة التالية إعراباً تفصيلياً: (العلمُ نورٌ يهدي الطالبَ إلى النجاحِ).'
-                                );
-                              }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
-                            >
-                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
-                                إعراب وبلاغة عربية
-                              </div>
-                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                                أعرب الجملة التالية إعراباً تفصيلياً مع التشكيل والبيان.
-                              </p>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSubject('history');
-                                void handleSend(SUBJECT_OPTIONS[8].samplePrompt);
-                              }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
-                            >
-                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
-                                التاريخ وترتيب الأحداث
-                              </div>
-                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                                {SUBJECT_OPTIONS[8].samplePrompt}
-                              </p>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSubject('languages');
-                                void handleSend(
-                                  'اشرح الفرق بين Present Perfect و Past Simple في الإنجليزية مع 4 أمثلة مترجمة.'
-                                );
-                              }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
-                            >
-                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
-                                قواعد اللغة الإنجليزية
-                              </div>
-                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                                اشرح الفرق بين Present Perfect و Past Simple مع أمثلة مترجمة.
-                              </p>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSubject('chemistry');
-                                void handleSend(SUBJECT_OPTIONS[3].samplePrompt);
-                              }}
-                              className="text-right p-3.5 rounded-xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/50 hover:border-[#5028E0] transition-colors space-y-1"
-                            >
-                              <div className="text-xs font-bold text-[#5028E0] dark:text-indigo-300">
-                                مسائل الكيمياء والـ pH
-                              </div>
-                              <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                                {SUBJECT_OPTIONS[3].samplePrompt}
-                              </p>
-                            </button>
+                                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60 dark:border-slate-800/70">
+                                    <span className={`text-[11px] font-bold ${card.badgeCls}`}>
+                                      جرّب السؤال الآن
+                                    </span>
+                                    <ArrowLeft
+                                      className={`w-3.5 h-3.5 transition-transform group-hover:-translate-x-1 ${card.badgeCls}`}
+                                    />
+                                  </div>
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
 
-                        {/* Mockup Bottom Callout Strip */}
-                        <div className="rounded-2xl bg-gradient-to-l from-[#EEF0FF] via-[#F7F8FF] to-[#EEF0FF] dark:from-indigo-950/50 dark:via-slate-900 dark:to-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/60 px-4 py-3 text-center text-xs sm:text-sm font-bold text-[#3E1EC4] dark:text-indigo-200 flex items-center justify-center gap-2">
+                        {/* Bottom Callout Strip */}
+                        <div className="rounded-2xl bg-gradient-to-l from-[#EEF0FF] via-[#F7F8FF] to-[#EEF0FF] dark:from-indigo-950/50 dark:via-slate-900 dark:to-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/60 px-4 py-2.5 text-center text-xs sm:text-sm font-bold text-[#3E1EC4] dark:text-indigo-200 flex items-center justify-center gap-2">
                           <Lightbulb className="w-4 h-4 text-amber-500 shrink-0" />
                           <span>جرّب سؤالك الآن واستمتع بتجربة تعليمية ذكية ومجانية بالكامل 100%!</span>
                         </div>
                       </div>
                     ) : (
-                      <div className="max-w-3xl mx-auto w-full space-y-5">
+                      <div className="max-w-4xl mx-auto w-full space-y-5">
                         {messages.map((msg, idx) => (
                           <MessageBubble
                             key={msg.id}
                             message={msg}
-                            userPhotoUrl={user?.photoURL}
+                            userPhotoUrl={resolveUserPhotoUrl(user)}
+                            userName={user?.displayName || user?.email}
                             onQuickFollowUp={(followUp) => void handleSend(followUp)}
                             onRetry={
                               msg.role === 'assistant'
@@ -2475,7 +2668,7 @@ export default function App() {
 
                   {/* Bottom Chat Composer */}
                   <div className="shrink-0 p-3 sm:px-6 sm:pb-4 border-t border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#11162A] rounded-b-2xl sm:rounded-b-3xl space-y-2.5">
-                    <div className="max-w-3xl mx-auto w-full space-y-2">
+                    <div className="max-w-4xl mx-auto w-full space-y-2">
                       {isGuestLimitReached && (
                         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-xs">
                           <span className="font-medium text-slate-800 dark:text-slate-100">
@@ -2599,6 +2792,7 @@ export default function App() {
                           ref={textareaRef}
                           rows={1}
                           value={inputText}
+                          onFocus={() => void import('./components/MarkdownRenderer')}
                           onChange={(e) => setInputText(e.target.value)}
                           onKeyDown={handleKeyDown}
                           onPaste={handleComposerPaste}

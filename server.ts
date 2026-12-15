@@ -1,7 +1,7 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
-import { handleChatStream, handleTranscribe, handleTts } from './api/_lib/aiCore.ts';
+import { fetchAllowedAvatar, handleChatStream, handleTranscribe, handleTts } from './api/_lib/aiCore.ts';
 
 dotenv.config();
 
@@ -12,6 +12,22 @@ app.use(express.json({ limit: '80mb' }));
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
+});
+
+app.get('/api/avatar', async (req, res) => {
+  const raw = typeof req.query.url === 'string' ? req.query.url : '';
+  if (!raw) {
+    res.status(400).end();
+    return;
+  }
+  const result = await fetchAllowedAvatar(raw);
+  if (result.status !== 200 || !result.buffer) {
+    res.status(result.status).end();
+    return;
+  }
+  res.setHeader('Content-Type', result.contentType || 'image/jpeg');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.status(200).send(result.buffer);
 });
 
 app.post('/api/chat', async (req, res) => {

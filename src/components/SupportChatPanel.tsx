@@ -28,6 +28,7 @@ import {
 import {
   ensureSupportThreadForUser,
   markSupportThreadRead,
+  resolveUserPhotoUrl,
   sendSupportChatMessage,
   setSupportThreadTyping,
   subscribeSupportThread,
@@ -38,6 +39,7 @@ import type {
   SupportChatMessageItem,
   SupportThreadItem,
 } from '../types/chat';
+import { UserAvatar } from './UserAvatar';
 
 export interface SupportQuickPrompt {
   label: string;
@@ -52,6 +54,7 @@ interface SupportChatPanelProps {
   viewerRole: 'user' | 'admin';
   headerTitle: string;
   headerSubtitle?: string;
+  otherUserPhotoUrl?: string | null;
   onlineLabel?: string;
   hasUnreadForViewer?: boolean;
   emptyStateText: string;
@@ -125,6 +128,7 @@ export function SupportChatPanel({
   viewerRole,
   headerTitle,
   headerSubtitle,
+  otherUserPhotoUrl,
   onlineLabel,
   hasUnreadForViewer,
   emptyStateText,
@@ -534,7 +538,7 @@ export function SupportChatPanel({
   return (
     <div
       className={`flex flex-col bg-white dark:bg-[#11162A] rounded-2xl sm:rounded-3xl border border-indigo-100 dark:border-slate-800 overflow-hidden shadow-sm ${
-        containerClassName || 'h-full min-h-[460px]'
+        containerClassName || 'h-full min-h-[340px]'
       }`}
     >
       <input
@@ -548,11 +552,20 @@ export function SupportChatPanel({
       {/* Chat Header */}
       <div className="shrink-0 px-4 sm:px-5 py-3.5 bg-[#FAFBFD] dark:bg-[#0E1325] border-b border-indigo-100 dark:border-slate-800 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="relative w-10 h-10 rounded-full bg-gradient-to-br from-[#5028E0] to-[#3B82F6] text-white flex items-center justify-center shrink-0 shadow-xs">
+          <div className="relative shrink-0">
             {viewerRole === 'user' ? (
-              <Headphones className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#5028E0] to-[#3B82F6] text-white flex items-center justify-center shadow-xs">
+                <Headphones className="w-5 h-5" />
+              </div>
             ) : (
-              <UserIcon className="w-5 h-5" />
+              <UserAvatar
+                src={otherUserPhotoUrl || thread?.userPhotoURL}
+                name={headerTitle}
+                sizeClass="w-10 h-10"
+                textClass="text-sm"
+                className="shadow-xs border border-indigo-200 dark:border-slate-700"
+                fallbackIcon={<UserIcon className="w-5 h-5" />}
+              />
             )}
             <span className="absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0E1325]" />
           </div>
@@ -613,20 +626,18 @@ export function SupportChatPanel({
                 className={`flex items-end gap-2 ${isOwn ? 'justify-start' : 'justify-end'}`}
               >
                 {isOwn && (
-                  viewerRole === 'user' && currentUser.photoURL ? (
-                    <img
-                      src={currentUser.photoURL}
+                  viewerRole === 'user' ? (
+                    <UserAvatar
+                      src={resolveUserPhotoUrl(currentUser)}
+                      name={currentUser.displayName || currentUser.email || 'أنت'}
                       alt={currentUser.displayName || 'أنت'}
-                      referrerPolicy="no-referrer"
-                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover shrink-0 border border-indigo-200 dark:border-slate-700"
+                      sizeClass="w-7 h-7 sm:w-8 sm:h-8"
+                      className="border border-indigo-200 dark:border-slate-700"
+                      fallbackIcon={<UserIcon className="w-4 h-4" />}
                     />
                   ) : (
                     <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#5028E0] text-white flex items-center justify-center shrink-0">
-                      {viewerRole === 'admin' ? (
-                        <ShieldCheck className="w-4 h-4" />
-                      ) : (
-                        <UserIcon className="w-4 h-4" />
-                      )}
+                      <ShieldCheck className="w-4 h-4" />
                     </div>
                   )
                 )}
@@ -666,6 +677,10 @@ export function SupportChatPanel({
                       <img
                         src={msg.attachmentDataUrl}
                         alt={msg.attachmentName || 'صورة'}
+                        loading="lazy"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
                         className="max-h-60 object-cover rounded-xl"
                       />
                     </button>
@@ -756,13 +771,19 @@ export function SupportChatPanel({
                 </div>
 
                 {!isOwn && (
-                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-[#5028E0] to-[#3B82F6] text-white flex items-center justify-center shrink-0 shadow-2xs">
-                    {msg.senderRole === 'admin' ? (
+                  msg.senderRole === 'admin' ? (
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-[#5028E0] to-[#3B82F6] text-white flex items-center justify-center shrink-0 shadow-2xs">
                       <Headphones className="w-4 h-4" />
-                    ) : (
-                      <UserIcon className="w-4 h-4" />
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <UserAvatar
+                      src={otherUserPhotoUrl || thread?.userPhotoURL}
+                      name={msg.senderName || thread?.userName || headerTitle}
+                      sizeClass="w-7 h-7 sm:w-8 sm:h-8"
+                      className="shadow-2xs border border-indigo-200 dark:border-slate-700"
+                      fallbackIcon={<UserIcon className="w-4 h-4" />}
+                    />
+                  )
                 )}
               </div>
             );
@@ -782,13 +803,19 @@ export function SupportChatPanel({
                 <span className="w-1.5 h-1.5 rounded-full bg-[#5028E0] dark:bg-sky-400 animate-bounce" />
               </span>
             </div>
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-[#5028E0] to-[#3B82F6] text-white flex items-center justify-center shrink-0 shadow-2xs">
-              {viewerRole === 'user' ? (
+            {viewerRole === 'user' ? (
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-[#5028E0] to-[#3B82F6] text-white flex items-center justify-center shrink-0 shadow-2xs">
                 <Headphones className="w-4 h-4" />
-              ) : (
-                <UserIcon className="w-4 h-4" />
-              )}
-            </div>
+              </div>
+            ) : (
+              <UserAvatar
+                src={otherUserPhotoUrl || thread?.userPhotoURL}
+                name={headerTitle}
+                sizeClass="w-7 h-7 sm:w-8 sm:h-8"
+                className="shadow-2xs border border-indigo-200 dark:border-slate-700"
+                fallbackIcon={<UserIcon className="w-4 h-4" />}
+              />
+            )}
           </div>
         )}
 

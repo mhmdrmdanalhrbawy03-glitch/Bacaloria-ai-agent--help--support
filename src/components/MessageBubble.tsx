@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   Brain,
   Check,
@@ -19,11 +19,19 @@ import {
   X,
 } from 'lucide-react';
 import type { ChatMessageItem } from '../types/chat';
-import { MarkdownRenderer } from './MarkdownRenderer';
+import { UserAvatar } from './UserAvatar';
+
+const LazyMarkdownRenderer = lazy(() =>
+  import('./MarkdownRenderer').then((m) => ({ default: m.MarkdownRenderer }))
+);
+
+const ttsAudioCache = new Map<string, string>();
+const MAX_TTS_CACHE = 25;
 
 interface MessageBubbleProps {
   message: ChatMessageItem;
   userPhotoUrl?: string | null;
+  userName?: string | null;
   onQuickFollowUp?: (prompt: string) => void;
   onRetry?: () => void;
 }
@@ -117,13 +125,14 @@ async function resolveSpeechVoices(synth: SpeechSynthesis): Promise<SpeechSynthe
       resolve(synth.getVoices());
     };
     synth.addEventListener('voiceschanged', finish);
-    window.setTimeout(finish, 260);
+    window.setTimeout(finish, 120);
   });
 }
 
 export function MessageBubble({
   message,
   userPhotoUrl,
+  userName,
   onQuickFollowUp,
   onRetry,
 }: MessageBubbleProps) {
@@ -189,6 +198,9 @@ export function MessageBubble({
   };
 
   const fetchTtsAudio = async (chunkText: string, signal: AbortSignal): Promise<string> => {
+    const cached = ttsAudioCache.get(chunkText);
+    if (cached) return cached;
+
     const res = await fetch('/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -199,7 +211,13 @@ export function MessageBubble({
     if (!res.ok || !data.audioDataUrl) {
       throw new Error(data.error || 'تعذر تشغيل الصوت.');
     }
-    return data.audioDataUrl as string;
+    const url = data.audioDataUrl as string;
+    if (ttsAudioCache.size >= MAX_TTS_CACHE) {
+      const oldestKey = ttsAudioCache.keys().next().value;
+      if (oldestKey) ttsAudioCache.delete(oldestKey);
+    }
+    ttsAudioCache.set(chunkText, url);
+    return url;
   };
 
   const speakWithBrowserInstant = async (chunks: string[], sessionId: number): Promise<boolean> => {
@@ -221,11 +239,11 @@ export function MessageBubble({
       voices.find((v) => v.lang.toLowerCase().startsWith('en')) ||
       null;
 
-    // Require an installed Arabic voice when message is primarily Arabic so we prefer high-quality Cloud TTS when browser lacks Arabic voices
+    // Require an installed Arabic voice when message contains Arabic so we jump straight to Cloud TTS without waiting 900ms
     const queue = chunks.flatMap((chunk) => splitBilingualSegments(chunk));
     if (queue.length === 0) return false;
     const hasArabicSegment = queue.some((s) => s.isArabic);
-    if (hasArabicSegment && !arVoice && voices.length > 0) {
+    if (hasArabicSegment && !arVoice) {
       return false;
     }
 
@@ -404,6 +422,10 @@ export function MessageBubble({
                         src={att.previewUrl}
                         alt={att.name}
                         referrerPolicy="no-referrer"
+                        loading="lazy"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
                         className="max-h-52 object-cover"
                       />
                     </button>
@@ -464,18 +486,14 @@ export function MessageBubble({
             </div>
           </div>
 
-          {userPhotoUrl ? (
-            <img
-              src={userPhotoUrl}
-              alt="أنت"
-              referrerPolicy="no-referrer"
-              className="w-8 h-8 rounded-full object-cover shrink-0 mt-0.5 border border-indigo-200 dark:border-slate-700"
-            />
-          ) : (
-            <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-950 text-[#5028E0] dark:text-indigo-300 flex items-center justify-center shrink-0 mt-0.5">
-              <UserIcon className="w-4 h-4" />
-            </div>
-          )}
+          <UserAvatar
+            src={userPhotoUrl}
+            name={userName || 'أنت'}
+            alt="أنت"
+            sizeClass="w-8 h-8"
+            className="mt-0.5 border border-indigo-200 dark:border-slate-700"
+            fallbackIcon={<UserIcon className="w-4 h-4" />}
+          />
         </div>
 
         {zoomedImage && (
@@ -579,7 +597,15 @@ export function MessageBubble({
 
         {/* Structured Answer Body */}
         {message.content ? (
-          <MarkdownRenderer content={message.content} />
+          <Suspense
+            fallback={
+              <div className="whitespace-pre-wrap text-[0.95rem] leading-relaxed text-slate-800 dark:text-slate-100">
+                {message.content}
+              </div>
+            }
+          >
+            <LazyMarkdownRenderer content={message.content} />
+          </Suspense>
         ) : message.isStreaming ? (
           <div className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300 py-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#5028E0] dark:text-indigo-400" />

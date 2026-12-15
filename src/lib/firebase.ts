@@ -106,16 +106,13 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
+export function resolveUserPhotoUrl(user: User | null | undefined): string | undefined {
+  if (!user) return undefined;
+  const direct = typeof user.photoURL === 'string' ? user.photoURL.trim() : '';
+  if (direct) return direct.slice(0, 500);
+  const providerPhoto = user.providerData?.find((p) => typeof p?.photoURL === 'string' && p.photoURL.trim())?.photoURL?.trim();
+  return providerPhoto ? providerPhoto.slice(0, 500) : undefined;
 }
-void testConnection();
 
 export async function signInWithGooglePopup() {
   return signInWithPopup(auth, googleProvider);
@@ -158,7 +155,7 @@ export async function syncUserProfile(user: User, preferredModel: ChatModelId = 
     const snap = await getDoc(userRef);
     const displayName = (user.displayName || user.email?.split('@')[0] || 'مستخدم').slice(0, 120);
     const email = (user.email || '').slice(0, 200);
-    const photoURL = user.photoURL ? user.photoURL.slice(0, 500) : undefined;
+    const photoURL = resolveUserPhotoUrl(user);
 
     if (!snap.exists()) {
       const payload: Record<string, unknown> = {
@@ -662,6 +659,7 @@ export async function ensureSupportThreadForUser(user: User): Promise<void> {
   const ref = doc(db, 'supportThreads', safeId);
   try {
     const snap = await getDoc(ref);
+    const photoURL = resolveUserPhotoUrl(user);
     if (!snap.exists()) {
       const payload: Record<string, unknown> = {
         ownerId: user.uid,
@@ -676,10 +674,15 @@ export async function ensureSupportThreadForUser(user: User): Promise<void> {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      if (user.photoURL) {
-        payload.userPhotoURL = user.photoURL.slice(0, 500);
+      if (photoURL) {
+        payload.userPhotoURL = photoURL;
       }
       await setDoc(ref, payload);
+    } else if (photoURL && snap.data().userPhotoURL !== photoURL) {
+      await updateDoc(ref, {
+        userPhotoURL: photoURL,
+        updatedAt: serverTimestamp(),
+      });
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -752,8 +755,9 @@ export async function sendSupportChatMessage(params: {
 
     if (params.senderRole === 'user') {
       threadPatch.userName = (params.user.displayName || params.user.email?.split('@')[0] || 'مستخدم').slice(0, 120);
-      if (params.user.photoURL) {
-        threadPatch.userPhotoURL = params.user.photoURL.slice(0, 500);
+      const photoURL = resolveUserPhotoUrl(params.user);
+      if (photoURL) {
+        threadPatch.userPhotoURL = photoURL;
       }
     }
 
@@ -963,7 +967,7 @@ export async function submitPlatformRating(
   const clampedRating = Math.max(1, Math.min(5, Math.round(rating)));
   const cleanComment = comment.trim().slice(0, 600);
   const userName = (user.displayName || user.email?.split('@')[0] || 'طالب').slice(0, 120);
-  const userPhotoURL = user.photoURL ? user.photoURL.slice(0, 500) : undefined;
+  const userPhotoURL = resolveUserPhotoUrl(user);
 
   try {
     const snap = await getDoc(ref);

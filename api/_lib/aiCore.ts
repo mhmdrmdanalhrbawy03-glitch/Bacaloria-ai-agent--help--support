@@ -446,7 +446,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
     const isMathOrPhysics =
       subject === 'math' ||
       subject === 'physics' ||
-      /[=+\-*/^√∫∑|<>]|معادلة|احسب|أوجد|برهن|أثبت|تكامل|تفاضل|مشتق|نهاية|دالة|متتالية|احتمال|أعداد مركبة|لوغاريتم|مثلث|زاوية|جذر|فيزياء|رياضيات|ميكانيك|نيوتن|تسارع|سرعة|طاقة|نابض|احتكاك|ثقل|رد فعل|كهرباء|مكثف|وشيعة|مقاومة|تيار|جهد|نواة|إشعاع|موجة|عزم|ضغط|كثافة|ln\(|sin\(|cos\(|tan\(|lim/i.test(
+      /(?:\d\s*[+\-*/=^]|=[ ]*[\d\w(]|[√∫∑]|معادلة|احسب|أوجد|برهن|أثبت|تكامل|تفاضل|مشتق|نهاية|دالة|متتالية|احتمال|أعداد مركبة|لوغاريتم|مثلث|زاوية|جذر|فيزياء|رياضيات|ميكانيك|نيوتن|تسارع|سرعة|طاقة|نابض|احتكاك|ثقل|رد فعل|كهرباء|مكثف|وشيعة|مقاومة|تيار|جهد|نواة|إشعاع|موجة|عزم|ضغط|كثافة|ln\(|sin\(|cos\(|tan\(|lim)/i.test(
         contextualText
       );
     const isArabicTopic =
@@ -483,7 +483,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
 
     const isStudentCheckingAnswer =
       answerStyle === 'grade' ||
-      /هل إجابتي|صح ولا|صحيح أم|أليس|أظن أن|حلّي|حلي|اختر|اختيار|رتب|ترتيب|تسلسل|زمنياً|تقطيع|عروض|أعرب|إعراب/.test(
+      /هل إجابتي|صح ولا|صحيح أم|أليس|أظن أن|حلّي|حلي|اختر|اختيار|رتب|ترتيب|تسلسل|زمنياً|تقطيع|عروض|أعرب|إعراب|برهن|أثبت/.test(
         contextualText
       );
 
@@ -495,34 +495,25 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       isStudentCheckingAnswer ||
       /تركيز|كتلة|مول|معايرة|كود|برمج|صحح/.test(contextualText);
 
-    // Fast + 100% Accurate Routing:
-    // Empirical tests showed gemini-3.5-flash-lite with ThinkingLevel.MEDIUM streams in ~3s
-    // while reliably verifying Arabic grammar/morphology/prosody, History chronology, Math/Physics, and anti-sycophancy checks.
+    // Fast + Accurate Routing:
+    // Use LOW thinking for standard subject questions (fast ~1s TTFT) and MEDIUM only for grading, images/PDFs, proofs, Arabic prosody/parsing, or chronology ordering.
     const primaryModel = requestedModel;
+
+    const needsDeepVerification =
+      answerStyle === 'grade' ||
+      hasAttachments ||
+      isStudentCheckingAnswer;
 
     const buildThinkingLevel = (targetModel: string): ThinkingLevel | undefined => {
       if (targetModel === 'gemini-3.5-flash-lite') {
         if (deepThinking) return ThinkingLevel.HIGH;
-        if (
-          isMathOrPhysics ||
-          isArabicTopic ||
-          isHistoryTopic ||
-          isStudentCheckingAnswer ||
-          (hasAttachments &&
-            (subject === 'math' ||
-              subject === 'physics' ||
-              subject === 'arabic' ||
-              subject === 'history' ||
-              subject === 'general'))
-        ) {
-          return ThinkingLevel.MEDIUM;
-        }
+        if (needsDeepVerification) return ThinkingLevel.MEDIUM;
         if (isTechnicalPrompt || isLanguageTopic) return ThinkingLevel.LOW;
         return ThinkingLevel.MINIMAL;
       }
       if (targetModel === 'gemini-4-hydrogen' || targetModel === 'gemini-4-neon') {
         if (deepThinking) return ThinkingLevel.HIGH;
-        if (isStudentCheckingAnswer || hasAttachments) return ThinkingLevel.MEDIUM;
+        if (needsDeepVerification) return ThinkingLevel.MEDIUM;
         return ThinkingLevel.LOW;
       }
       if (targetModel === 'gemini-4-carbon') {
@@ -825,3 +816,86 @@ export async function handleTts(body: { text?: string; voiceName?: string }) {
     return { status: formatted.status, payload: { error: formatted.message, code: formatted.code } };
   }
 }
+
+const ALLOWED_AVATAR_HOST_RE = /^(?:[a-z0-9-]+\.)*(?:googleusercontent\.com|ggpht\.com|gstatic\.com)$/i;
+const MAX_AVATAR_BYTES = 512 * 1024;
+
+function isAllowedAvatarUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.port && parsed.port !== '443') return null;
+    if (!ALLOWED_AVATAR_HOST_RE.test(parsed.hostname)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAllowedAvatar(
+  rawUrl: string
+): Promise<{ status: number; buffer?: Buffer; contentType?: string }> {
+  const initialUrl = isAllowedAvatarUrl(rawUrl.trim());
+  if (!initialUrl) {
+    return { status: 403 };
+  }
+
+  try {
+    let targetUrl = initialUrl;
+    let res = await fetch(targetUrl.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000),
+      headers: {
+        Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+        'User-Agent': 'Mozilla/5.0 (compatible; MoeenAI/1.0)',
+      },
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location');
+      if (!loc) return { status: 404 };
+      const redirected = isAllowedAvatarUrl(new URL(loc, targetUrl).toString());
+      if (!redirected) return { status: 403 };
+      targetUrl = redirected;
+      res = await fetch(targetUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
+        headers: {
+          Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+          'User-Agent': 'Mozilla/5.0 (compatible; MoeenAI/1.0)',
+        },
+      });
+    }
+
+    if (!res.ok) {
+      return { status: res.status === 404 ? 404 : 502 };
+    }
+
+    const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!contentType.startsWith('image/')) {
+      return { status: 415 };
+    }
+
+    const contentLength = Number(res.headers.get('content-length') || '0');
+    if (contentLength > MAX_AVATAR_BYTES) {
+      return { status: 413 };
+    }
+
+    const arrBuf = await res.arrayBuffer();
+    if (arrBuf.byteLength === 0 || arrBuf.byteLength > MAX_AVATAR_BYTES) {
+      return { status: arrBuf.byteLength === 0 ? 404 : 413 };
+    }
+
+    return {
+      status: 200,
+      buffer: Buffer.from(arrBuf),
+      contentType,
+    };
+  } catch {
+    return { status: 504 };
+  }
+}
+
