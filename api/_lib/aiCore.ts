@@ -276,10 +276,10 @@ function buildSystemInstruction(params: {
    - اقرأ كل كلمة وحرف وعلامة تشكيل ورقم وإشارة (+ / -) وأسّ ووحدة قياس بدقة تامة قبل بدء الحل.
    - في أسئلة الصور أو الخط اليدوي أو PDF أو الفيديو: ابدأ بكتابة **نص السؤال المقروء** باختصار للتأكد من قراءة المعطيات دون خطأ، وإذا كان هناك رقم أو كلمة غير واضحة نبّه المستخدم فوراً ولا تخمّن.
    - في أسئلة الاختيار من متعدد: اختبر كل خيار وتحقّق من سبب استبعاد الخيارات الخاطئة قبل تأكيد الخيار الصحيح.
-3. **السرعة والتنظيم البصري الهادئ**:
-   - ادخل في صلب الإجابة الصحيحة مباشرة دون مقدمات مطوّلة، ويُمنع استخدام الخطوط الفاصلة (\`---\`)؛ نظّم الإجابة في أقسام واضحة:
-     • **التحقق / المعطيات** (أو **تقييم إجابتك** عند وجود محاولة من الطالب)
-     • **الشرح أو الخطوات أو التسلسل الزمني المرتب**
+3. **السرعة والدقة والتركيز**:
+   - ادخل في صلب الإجابة الصحيحة مباشرة دون مقدمات مطوّلة أو حشو أو تكرار، ويُمنع استخدام الخطوط الفاصلة (\`---\`)؛ نظّم الإجابة في أقسام موجزة وواضحة:
+     • **التحقق / المعطيات** (أو **تقييم إجابتك** عند وجود محاولة)
+     • **الحل أو التسلسل المرتب** (خطوات مركزة ومباشرة)
      • > **الخلاصة / الإجابة المعتمدة 100%:** (داخل صندوق الاقتباس لتبرز بوضوح)${physicsMathProtocol}${arabicProtocol}${historyProtocol}${languageProtocol}${financialLiteracyProtocol}${recitationProtocol}${otherSubjectsProtocol}`;
 
   const styleDirective =
@@ -413,7 +413,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
   try {
     const currentMessage = typeof body.currentMessage === 'string' ? body.currentMessage : '';
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
-    const history = Array.isArray(body.messages) ? body.messages.slice(-16) : [];
+    const history = Array.isArray(body.messages) ? body.messages.slice(-8) : [];
     const mode = body.mode === 'baccalaureate' ? 'baccalaureate' : 'chat';
     const subject = typeof body.subject === 'string' ? body.subject : 'general';
     const answerStyle =
@@ -437,7 +437,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       if (!msg || typeof msg.text !== 'string' || !msg.text.trim()) continue;
       contents.push({
         role: msg.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: msg.text.slice(0, 12000) }],
+        parts: [{ text: msg.text.slice(0, 4000) }],
       });
     }
 
@@ -518,61 +518,48 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         contextualText
       );
 
-    const isTechnicalPrompt =
-      hasAttachments ||
-      isMathOrPhysics ||
-      isArabicTopic ||
-      isHistoryTopic ||
-      isFinancialLiteracyTopic ||
-      isStudentCheckingAnswer ||
-      /تركيز|كتلة|مول|معايرة|كود|برمج|صحح/.test(contextualText);
-
-    // Fast + Accurate Routing:
-    // Use LOW thinking for standard subject questions (fast ~1s TTFT) and MEDIUM only for grading, images/PDFs, proofs, Arabic prosody/parsing, or chronology ordering.
+    // Ultra-fast + Accurate Routing:
+    // MINIMAL thinking on flash-lite gives ~0.5s TTFT for standard Q&A/history/financial/math,
+    // LOW when inspecting attachments, grading student answers, or parsing complex Arabic grammar,
+    // and MEDIUM only when user toggles deepThinking.
     const primaryModel = requestedModel;
 
-    const needsDeepVerification =
-      answerStyle === 'grade' ||
-      hasAttachments ||
-      isStudentCheckingAnswer;
+    const needsAccurateThinkingPass =
+      answerStyle === 'grade' || hasAttachments || isArabicTopic;
 
     const buildThinkingLevel = (targetModel: string): ThinkingLevel | undefined => {
       if (targetModel === 'gemini-3.5-flash-lite') {
-        if (deepThinking) return ThinkingLevel.HIGH;
-        if (needsDeepVerification) return ThinkingLevel.MEDIUM;
-        if (isTechnicalPrompt || isLanguageTopic) return ThinkingLevel.LOW;
+        if (deepThinking) return ThinkingLevel.MEDIUM;
+        if (needsAccurateThinkingPass) return ThinkingLevel.LOW;
         return ThinkingLevel.MINIMAL;
       }
-      if (targetModel === 'gemini-4-hydrogen' || targetModel === 'gemini-4-neon') {
-        if (deepThinking) return ThinkingLevel.HIGH;
-        if (needsDeepVerification) return ThinkingLevel.MEDIUM;
-        return ThinkingLevel.LOW;
+      if (targetModel === 'gemini-4-hydrogen') {
+        if (deepThinking) return ThinkingLevel.MEDIUM;
+        return needsAccurateThinkingPass ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL;
       }
-      if (targetModel === 'gemini-4-carbon') {
-        return deepThinking ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM;
+      if (targetModel === 'gemini-4-neon' || targetModel === 'gemini-4-carbon') {
+        return deepThinking ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW;
       }
       return undefined;
     };
 
-    const candidates: Array<{ model: string; search: boolean }> = [
-      { model: primaryModel, search: useSearch },
+    const candidates: Array<{ model: string; search: boolean; key: string }> = [
+      { model: primaryModel, search: useSearch, key: `${primaryModel}:${useSearch}:1` },
     ];
     if (useSearch) {
-      candidates.push({ model: primaryModel, search: false });
+      candidates.push({ model: primaryModel, search: false, key: `${primaryModel}:false:1` });
     }
     if (primaryModel !== 'gemini-3.5-flash-lite') {
-      candidates.push({ model: 'gemini-3.5-flash-lite', search: false });
+      candidates.push({ model: 'gemini-3.5-flash-lite', search: false, key: 'gemini-3.5-flash-lite:false:1' });
+    } else {
+      // Allow one clean retry on transient 503/high-demand hiccups
+      candidates.push({ model: 'gemini-3.5-flash-lite', search: false, key: 'gemini-3.5-flash-lite:false:retry' });
     }
-    if (primaryModel !== 'gemini-4-hydrogen') {
-      candidates.push({ model: 'gemini-4-hydrogen', search: false });
-    }
-    candidates.push({ model: 'gemini-3.8-flash', search: false });
 
     const seen = new Set<string>();
     const uniqueCandidates = candidates.filter((c) => {
-      const key = `${c.model}:${c.search}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
+      if (seen.has(c.key)) return false;
+      seen.add(c.key);
       return true;
     });
 
@@ -582,8 +569,13 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
     let lastErr: unknown = null;
 
     const isRetryable = (err: unknown) => {
+      const name = err instanceof Error ? err.name : '';
       const raw = err instanceof Error ? err.message : String(err);
       return (
+        name === 'AbortError' ||
+        raw.includes('CANDIDATE_FIRST_CHUNK_TIMEOUT') ||
+        raw.includes('AbortError') ||
+        raw.includes('aborted') ||
         raw.includes('RESOURCE_EXHAUSTED') ||
         raw.includes('429') ||
         raw.includes('quota') ||
@@ -599,8 +591,21 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
 
     for (let i = 0; i < uniqueCandidates.length; i += 1) {
       const candidate = uniqueCandidates[i];
+      const hasFallbackLeft = i < uniqueCandidates.length - 1;
       activeModel = candidate.model;
       let candidateStreamed = false;
+      const candidateAc = new AbortController();
+      let firstChunkTimer: ReturnType<typeof setTimeout> | null = null;
+
+      if (hasFallbackLeft) {
+        const timeoutMs = hasAttachments ? 12000 : 6500;
+        firstChunkTimer = setTimeout(() => {
+          if (!candidateStreamed) {
+            candidateAc.abort(new Error('CANDIDATE_FIRST_CHUNK_TIMEOUT'));
+          }
+        }, timeoutMs);
+      }
+
       try {
         let stream;
         const thinkingLevel = buildThinkingLevel(candidate.model);
@@ -610,6 +615,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
             contents,
             config: {
               systemInstruction,
+              abortSignal: candidateAc.signal,
               ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
               ...(candidate.search ? { tools: [{ googleSearch: {} }] } : {}),
             },
@@ -622,6 +628,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
               contents,
               config: {
                 systemInstruction,
+                abortSignal: candidateAc.signal,
                 ...(candidate.search ? { tools: [{ googleSearch: {} }] } : {}),
               },
             });
@@ -632,6 +639,10 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
 
         for await (const chunk of stream) {
           if (chunk.text) {
+            if (firstChunkTimer) {
+              clearTimeout(firstChunkTimer);
+              firstChunkTimer = null;
+            }
             streamedAnyChunk = true;
             candidateStreamed = true;
             sendEvent({ type: 'chunk', text: chunk.text });
@@ -651,7 +662,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         break;
       } catch (err) {
         lastErr = err;
-        const canRetryAnother = isRetryable(err) && i < uniqueCandidates.length - 1;
+        const canRetryAnother = isRetryable(err) && hasFallbackLeft;
         if (!canRetryAnother) {
           throw err;
         }
@@ -660,6 +671,11 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
           sourceUrls.clear();
           streamedAnyChunk = false;
           sendEvent({ type: 'reset' });
+        }
+      } finally {
+        if (firstChunkTimer) {
+          clearTimeout(firstChunkTimer);
+          firstChunkTimer = null;
         }
       }
     }
@@ -721,7 +737,7 @@ export async function handleTranscribe(body: { audioBase64?: string; mimeType?: 
       },
     ];
 
-    const transcribeModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
+    const transcribeModels = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
     let lastErr: unknown = null;
     for (const modelName of transcribeModels) {
       try {

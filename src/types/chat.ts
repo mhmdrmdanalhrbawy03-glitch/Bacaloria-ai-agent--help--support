@@ -184,3 +184,33 @@ export interface FeedbackEntryItem {
   updatedAtMs: number;
 }
 
+export type AnnouncementDisplayMode = 'banner' | 'notification' | 'both';
+export type AnnouncementTone = 'cosmic' | 'emerald' | 'amber' | 'rose' | 'sky';
+export type AnnouncementCtaTarget =
+  | 'none'
+  | 'home'
+  | 'financial_literacy'
+  | 'features'
+  | 'docs'
+  | 'support'
+  | 'ratings'
+  | 'feedback'
+  | 'faq';
+
+export interface PlatformAnnouncementItem {
+  id: string;
+  title: string;
+  message: string;
+  displayMode: AnnouncementDisplayMode;
+  tone: AnnouncementTone;
+  badgeLabel: string;
+  ctaLabel: string;
+  ctaTarget: AnnouncementCtaTarget;
+  isPinned: boolean;
+  isActive: boolean;
+  createdByEmail: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+

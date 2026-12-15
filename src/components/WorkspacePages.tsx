@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   AlertCircle,
   ArrowLeft,
+  Bell,
   BookOpen,
   Brain,
   Check,
@@ -12,6 +13,8 @@ import {
   Cog,
   Coins,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   Film,
   Globe,
@@ -26,12 +29,14 @@ import {
   LifeBuoy,
   Lightbulb,
   LogIn,
+  Megaphone,
   MessageSquare,
   MessageSquarePlus,
   Mic,
   Moon,
   MoreHorizontal,
   PenLine,
+  Pin,
   RotateCcw,
   Search,
   Send,
@@ -52,21 +57,28 @@ import {
   closeSupportTicketUser,
   createFeedbackEntry,
   deleteFeedbackEntryAdmin,
+  deletePlatformAnnouncementAdmin,
   deletePlatformRatingAdmin,
   deleteSupportTicketAdmin,
   moderatePlatformRatingAdmin,
   replyToSupportTicketAdmin,
+  savePlatformAnnouncementAdmin,
   submitPlatformRating,
+  togglePlatformAnnouncementAdmin,
   updateFeedbackEntryAdmin,
   updateSupportThreadStatusAdmin,
 } from '../lib/firebase';
 import { UserAvatar } from './UserAvatar';
 import {
   ADMIN_EMAIL,
+  type AnnouncementCtaTarget,
+  type AnnouncementDisplayMode,
+  type AnnouncementTone,
   type FeedbackCategory,
   type FeedbackEntryItem,
   type FeedbackStatus,
   type FeedbackType,
+  type PlatformAnnouncementItem,
   type PlatformRatingItem,
   type PlatformRatingStatus,
   type SupportThreadItem,
@@ -75,6 +87,12 @@ import {
   type SupportTicketStatus,
   type UserProfileSummary,
 } from '../types/chat';
+import {
+  ANNOUNCEMENT_MODE_LABELS,
+  ANNOUNCEMENT_TARGET_LABELS,
+  ANNOUNCEMENT_TONE_META,
+  PlatformAnnouncementBannerStrip,
+} from './PlatformBannerStrip';
 import { SupportChatPanel } from './SupportChatPanel';
 
 export function FinancialLiteracyFullPage({
@@ -1880,6 +1898,63 @@ const ADMIN_MODEL_LABELS: Record<string, string> = {
   'gemini-4-carbon': 'التفكير العميق (Carbon)',
 };
 
+export type AdminSectionTab =
+  | 'chats'
+  | 'announcements'
+  | 'users'
+  | 'feedback'
+  | 'ratings'
+  | 'legacy';
+
+const ANNOUNCEMENT_PRESETS: Array<{
+  name: string;
+  title: string;
+  message: string;
+  displayMode: AnnouncementDisplayMode;
+  tone: AnnouncementTone;
+  badgeLabel: string;
+  ctaLabel: string;
+  ctaTarget: AnnouncementCtaTarget;
+  isPinned: boolean;
+}> = [
+  {
+    name: 'تحديث السرعة والتدقيق',
+    title: 'تم تطوير سرعة التحليل والتدقيق في جميع المواد!',
+    message:
+      'أصبح مُعِين AI يراجع إجاباتك في اللغة العربية والتاريخ والثقافة المالية والعلوم بسرعة فائقة ودقة كاملة.',
+    displayMode: 'both',
+    tone: 'cosmic',
+    badgeLabel: 'تحديث جديد',
+    ctaLabel: 'جرّب الآن',
+    ctaTarget: 'home',
+    isPinned: true,
+  },
+  {
+    name: 'الثقافة المالية 2 بكالوريا',
+    title: 'قسم الثقافة المالية لطلاب تانية بكالوريا جاهز بالكامل',
+    message:
+      'ارفع صورة السؤال أو اكتبه ليحل جميع مسائل الزكاة والمقايضة والبنك المركزي والتضخم بالخطوات.',
+    displayMode: 'both',
+    tone: 'emerald',
+    badgeLabel: 'تانية بكالوريا',
+    ctaLabel: 'افتح القسم',
+    ctaTarget: 'financial_literacy',
+    isPinned: false,
+  },
+  {
+    name: 'تنبيه مراجعة هام',
+    title: 'تذكير: راجع أسئلتك الصعبة أولاً بأول قبل الامتحان',
+    message:
+      'يمكنك اختيار وضع "تقييم إجابتي" لتصحيح حلك خطوة بخطوة وتصويب أي خطأ في النحو أو التواريخ.',
+    displayMode: 'notification',
+    tone: 'amber',
+    badgeLabel: 'تنبيه دراسي',
+    ctaLabel: 'ابدأ المراجعة',
+    ctaTarget: 'home',
+    isPinned: false,
+  },
+];
+
 export function AdminDashboardPage({
   user,
   supportThreads,
@@ -1887,6 +1962,8 @@ export function AdminDashboardPage({
   users,
   feedbackEntries,
   platformRatings,
+  announcements,
+  requestedSection,
 }: {
   user: User | null;
   supportThreads: SupportThreadItem[];
@@ -1894,8 +1971,12 @@ export function AdminDashboardPage({
   users: UserProfileSummary[];
   feedbackEntries: FeedbackEntryItem[];
   platformRatings: PlatformRatingItem[];
+  announcements: PlatformAnnouncementItem[];
+  requestedSection?: AdminSectionTab | null;
 }) {
-  const [adminSection, setAdminSection] = useState<'chats' | 'users' | 'feedback' | 'ratings' | 'legacy'>('chats');
+  const [adminSection, setAdminSection] = useState<AdminSectionTab>(
+    requestedSection || 'chats'
+  );
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState('');
   const [feedbackSearch, setFeedbackSearch] = useState('');
@@ -1907,6 +1988,25 @@ export function AdminDashboardPage({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Banner & Notification Studio state
+  const [editingAnnouncementId, setEditingAnnouncementId] = useState<string | null>(null);
+  const [annTitle, setAnnTitle] = useState('');
+  const [annMessage, setAnnMessage] = useState('');
+  const [annDisplayMode, setAnnDisplayMode] = useState<AnnouncementDisplayMode>('both');
+  const [annTone, setAnnTone] = useState<AnnouncementTone>('cosmic');
+  const [annBadgeLabel, setAnnBadgeLabel] = useState('إعلان المنصة');
+  const [annCtaTarget, setAnnCtaTarget] = useState<AnnouncementCtaTarget>('home');
+  const [annCtaLabel, setAnnCtaLabel] = useState('');
+  const [annIsPinned, setAnnIsPinned] = useState(true);
+  const [annIsActive, setAnnIsActive] = useState(true);
+  const [savingAnnouncement, setSavingAnnouncement] = useState(false);
+
+  useEffect(() => {
+    if (requestedSection) {
+      setAdminSection(requestedSection);
+    }
+  }, [requestedSection]);
 
   const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
 
@@ -2029,13 +2129,15 @@ export function AdminDashboardPage({
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
             {adminSection === 'chats'
               ? 'محادثات الدعم المباشرة'
-              : adminSection === 'users'
-                ? 'المستخدمون وإحصائيات النشاط'
-                : adminSection === 'feedback'
-                  ? 'الاقتراحات والشكاوي'
-                  : adminSection === 'ratings'
-                    ? 'تقييمات المنصة'
-                    : 'سجل التذاكر المؤرشفة'}
+              : adminSection === 'announcements'
+                ? 'استوديو البانر والإشعارات'
+                : adminSection === 'users'
+                  ? 'المستخدمون وإحصائيات النشاط'
+                  : adminSection === 'feedback'
+                    ? 'الاقتراحات والشكاوي'
+                    : adminSection === 'ratings'
+                      ? 'تقييمات المنصة'
+                      : 'سجل التذاكر المؤرشفة'}
           </h1>
         </div>
 
@@ -2085,6 +2187,18 @@ export function AdminDashboardPage({
                 {unreadThreadsCount}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdminSection('announcements')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+              adminSection === 'announcements'
+                ? 'bg-[#5028E0] text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-[#5028E0]'
+            }`}
+          >
+            <Megaphone className="w-3.5 h-3.5" />
+            <span>البانر والإشعارات ({announcements.filter((a) => a.isActive).length})</span>
           </button>
           <button
             type="button"
@@ -2265,6 +2379,438 @@ export function AdminDashboardPage({
                     اختر محادثة من القائمة للرد عليها مباشرة بالنص أو الصور أو الملفات أو الفويس
                   </p>
                 </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : adminSection === 'announcements' ? (
+        <div className="flex-1 overflow-y-auto space-y-5">
+          {/* Live Banner Preview */}
+          <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/60 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="inline-flex items-center gap-1.5 font-bold text-[#5028E0] dark:text-indigo-300">
+                <Sparkles className="w-4 h-4" />
+                <span>معاينة حية للبانر كما يراه جميع الطلاب في المنصة</span>
+              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                {ANNOUNCEMENT_MODE_LABELS[annDisplayMode]}
+              </span>
+            </div>
+            <PlatformAnnouncementBannerStrip
+              isPreview
+              banners={[
+                {
+                  id: editingAnnouncementId || 'preview',
+                  title: annTitle.trim() || 'عنوان البانر أو الإشعار يظهر هنا',
+                  message:
+                    annMessage.trim() ||
+                    'اكتب رسالة واضحة ومميزة للطلاب وستظهر هنا فوراً بالتنسيق والألوان المختارة.',
+                  displayMode: annDisplayMode,
+                  tone: annTone,
+                  badgeLabel: annBadgeLabel.trim(),
+                  ctaLabel: annCtaTarget === 'none' ? '' : annCtaLabel.trim() || 'انتقل الآن',
+                  ctaTarget: annCtaTarget,
+                  isPinned: annIsPinned,
+                  isActive: annIsActive,
+                  createdByEmail: user?.email || ADMIN_EMAIL,
+                  createdAtMs: Date.now(),
+                  updatedAtMs: Date.now(),
+                },
+              ]}
+            />
+          </div>
+
+          {/* Creator / Editor Form */}
+          <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                {editingAnnouncementId ? 'تعديل الإعلان / البانر الحالي' : 'إنشاء بانر أو إشعار جديد للجميع'}
+              </h2>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-slate-500 dark:text-slate-400">قوالب جاهزة:</span>
+                {ANNOUNCEMENT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => {
+                      setAnnTitle(preset.title);
+                      setAnnMessage(preset.message);
+                      setAnnDisplayMode(preset.displayMode);
+                      setAnnTone(preset.tone);
+                      setAnnBadgeLabel(preset.badgeLabel);
+                      setAnnCtaTarget(preset.ctaTarget);
+                      setAnnCtaLabel(preset.ctaLabel);
+                      setAnnIsPinned(preset.isPinned);
+                      setAnnIsActive(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-indigo-100 dark:border-slate-700 hover:border-[#5028E0] text-slate-700 dark:text-slate-200 font-semibold transition-colors"
+                  >
+                    {preset.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                  عنوان البانر أو الإشعار *
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={annTitle}
+                  onChange={(e) => setAnnTitle(e.target.value)}
+                  placeholder="مثال: تم تحديث سرعة التحليل ودعم الثقافة المالية..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                  وسم صغير (اختياري)
+                </label>
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={annBadgeLabel}
+                  onChange={(e) => setAnnBadgeLabel(e.target.value)}
+                  placeholder="مثال: إعلان المنصة · تحديث عاجل · جديد"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+              </div>
+
+              <div className="md:col-span-2 space-y-1.5">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                  النص التفصيلي *
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={annMessage}
+                  onChange={(e) => setAnnMessage(e.target.value)}
+                  placeholder="اكتب التفاصيل التي تود إيصالها للطلاب عند فتح المنصة أو في جرس الإشعارات..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                  مكان العرض
+                </label>
+                <select
+                  value={annDisplayMode}
+                  onChange={(e) => setAnnDisplayMode(e.target.value as AnnouncementDisplayMode)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                >
+                  {(Object.keys(ANNOUNCEMENT_MODE_LABELS) as AnnouncementDisplayMode[]).map((m) => (
+                    <option key={m} value={m}>
+                      {ANNOUNCEMENT_MODE_LABELS[m]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                  الطابع اللوني للبانر
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(Object.keys(ANNOUNCEMENT_TONE_META) as AnnouncementTone[]).map((toneKey) => {
+                    const meta = ANNOUNCEMENT_TONE_META[toneKey];
+                    const selected = annTone === toneKey;
+                    return (
+                      <button
+                        key={toneKey}
+                        type="button"
+                        onClick={() => setAnnTone(toneKey)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition-all ${
+                          selected
+                            ? 'border-[#5028E0] bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-200 ring-1 ring-[#5028E0]'
+                            : 'border-indigo-100 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <span className={`w-2.5 h-2.5 rounded-full ${meta.dotColorClass}`} />
+                        <span>{meta.label.split(' (')[0]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                  وجهة زر الإجراء (اختياري)
+                </label>
+                <select
+                  value={annCtaTarget}
+                  onChange={(e) => setAnnCtaTarget(e.target.value as AnnouncementCtaTarget)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                >
+                  {(Object.keys(ANNOUNCEMENT_TARGET_LABELS) as AnnouncementCtaTarget[]).map((t) => (
+                    <option key={t} value={t}>
+                      {ANNOUNCEMENT_TARGET_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                  نص زر الإجراء (عند تفعيل الوجهة)
+                </label>
+                <input
+                  type="text"
+                  maxLength={40}
+                  disabled={annCtaTarget === 'none'}
+                  value={annCtaLabel}
+                  onChange={(e) => setAnnCtaLabel(e.target.value)}
+                  placeholder="مثال: افتح القسم الآن"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 disabled:opacity-50"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={annIsPinned}
+                    onChange={(e) => setAnnIsPinned(e.target.checked)}
+                    className="w-4 h-4 accent-[#5028E0] rounded"
+                  />
+                  <span>تثبيت في المقدمة</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={annIsActive}
+                    onChange={(e) => setAnnIsActive(e.target.checked)}
+                    className="w-4 h-4 accent-emerald-600 rounded"
+                  />
+                  <span>نشط ويظهر فوراً لجميع المستخدمين</span>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {editingAnnouncementId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingAnnouncementId(null);
+                      setAnnTitle('');
+                      setAnnMessage('');
+                      setAnnBadgeLabel('إعلان المنصة');
+                      setAnnCtaLabel('');
+                      setAnnCtaTarget('home');
+                      setAnnTone('cosmic');
+                      setAnnDisplayMode('both');
+                      setAnnIsPinned(true);
+                      setAnnIsActive(true);
+                    }}
+                    className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold"
+                  >
+                    إلغاء التعديل
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={savingAnnouncement}
+                  onClick={async () => {
+                    if (annTitle.trim().length < 2 || annMessage.trim().length < 2) {
+                      setNotice('يرجى كتابة عنوان ونص واضحين قبل النشر.');
+                      return;
+                    }
+                    setSavingAnnouncement(true);
+                    setNotice(null);
+                    try {
+                      await savePlatformAnnouncementAdmin(
+                        user?.email || ADMIN_EMAIL,
+                        {
+                          title: annTitle,
+                          message: annMessage,
+                          displayMode: annDisplayMode,
+                          tone: annTone,
+                          badgeLabel: annBadgeLabel,
+                          ctaLabel: annCtaTarget === 'none' ? '' : annCtaLabel || 'انتقل الآن',
+                          ctaTarget: annCtaTarget,
+                          isPinned: annIsPinned,
+                          isActive: annIsActive,
+                        },
+                        editingAnnouncementId || undefined
+                      );
+                      setNotice(
+                        editingAnnouncementId
+                          ? 'تم تحديث البانر/الإشعار بنجاح.'
+                          : 'تم نشر البانر/الإشعار لجميع المستخدمين بنجاح.'
+                      );
+                      setEditingAnnouncementId(null);
+                      setAnnTitle('');
+                      setAnnMessage('');
+                      setAnnCtaLabel('');
+                    } catch (err) {
+                      setNotice(
+                        err instanceof Error ? err.message : 'تعذر حفظ البانر أو الإشعار.'
+                      );
+                    } finally {
+                      setSavingAnnouncement(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6E44FF] hover:brightness-110 text-white font-bold shadow-xs disabled:opacity-60"
+                >
+                  <Megaphone className="w-3.5 h-3.5" />
+                  <span>
+                    {savingAnnouncement
+                      ? 'جارٍ الحفظ...'
+                      : editingAnnouncementId
+                        ? 'حفظ التعديلات'
+                        : 'نشر البانر / الإشعار'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Existing Announcements List */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+              <span>سجل البانرات والإشعارات المنشورة ({announcements.length})</span>
+            </div>
+
+            {announcements.length === 0 ? (
+              <div className="py-12 text-center rounded-2xl border border-dashed border-indigo-200 dark:border-slate-700 space-y-2 text-xs text-slate-500 dark:text-slate-400">
+                <Bell className="w-8 h-8 mx-auto text-slate-400" />
+                <p>لا توجد بانرات أو إشعارات منشورة بعد. استخدم النموذج أعلاه لإضافة أول إعلان.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {announcements.map((item) => {
+                  const meta = ANNOUNCEMENT_TONE_META[item.tone] || ANNOUNCEMENT_TONE_META.cosmic;
+                  const updatedStr = new Date(item.updatedAtMs).toLocaleString('ar-EG', {
+                    dateStyle: 'short',
+                    timeStyle: 'short',
+                  });
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-4 rounded-2xl border bg-white dark:bg-slate-900/80 space-y-2.5 ${
+                        item.isActive
+                          ? 'border-indigo-200 dark:border-indigo-800/70'
+                          : 'border-slate-200 dark:border-slate-800 opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${meta.dotColorClass}`} />
+                            <span className="font-bold text-slate-900 dark:text-white text-xs sm:text-sm">
+                              {item.title}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            <span
+                              className={`font-bold ${
+                                item.isActive
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {item.isActive ? 'نشط' : 'متوقف'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{ANNOUNCEMENT_MODE_LABELS[item.displayMode]}</span>
+                            {item.isPinned && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[#5028E0] dark:text-indigo-300 font-semibold">
+                                  مثبت
+                                </span>
+                              </>
+                            )}
+                            <span aria-hidden="true">·</span>
+                            <span>{updatedStr}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void togglePlatformAnnouncementAdmin(item.id, {
+                                isActive: !item.isActive,
+                              })
+                            }
+                            className="p-1.5 rounded-lg border border-indigo-100 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#5028E0]"
+                            title={item.isActive ? 'إيقاف العرض مؤقتاً' : 'تفعيل العرض'}
+                            aria-label={item.isActive ? 'إيقاف العرض' : 'تفعيل العرض'}
+                          >
+                            {item.isActive ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void togglePlatformAnnouncementAdmin(item.id, {
+                                isPinned: !item.isPinned,
+                              })
+                            }
+                            className={`p-1.5 rounded-lg border transition-colors ${
+                              item.isPinned
+                                ? 'border-[#5028E0] bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-300'
+                                : 'border-indigo-100 dark:border-slate-700 text-slate-500'
+                            }`}
+                            title={item.isPinned ? 'إلغاء التثبيت' : 'تثبيت بالأعلى'}
+                            aria-label={item.isPinned ? 'إلغاء التثبيت' : 'تثبيت بالأعلى'}
+                          >
+                            <Pin className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAnnouncementId(item.id);
+                              setAnnTitle(item.title);
+                              setAnnMessage(item.message);
+                              setAnnDisplayMode(item.displayMode);
+                              setAnnTone(item.tone);
+                              setAnnBadgeLabel(item.badgeLabel);
+                              setAnnCtaTarget(item.ctaTarget);
+                              setAnnCtaLabel(item.ctaLabel);
+                              setAnnIsPinned(item.isPinned);
+                              setAnnIsActive(item.isActive);
+                            }}
+                            className="p-1.5 rounded-lg border border-indigo-100 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#5028E0]"
+                            title="تعديل"
+                            aria-label="تعديل"
+                          >
+                            <PenLine className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deletePlatformAnnouncementAdmin(item.id);
+                              if (editingAnnouncementId === item.id) {
+                                setEditingAnnouncementId(null);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg border border-rose-100 dark:border-rose-900/50 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            title="حذف"
+                            aria-label="حذف"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {item.message}
+                      </p>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

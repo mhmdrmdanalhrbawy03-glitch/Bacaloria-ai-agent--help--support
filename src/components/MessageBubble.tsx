@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import {
   Brain,
   Check,
@@ -129,7 +129,7 @@ async function resolveSpeechVoices(synth: SpeechSynthesis): Promise<SpeechSynthe
   });
 }
 
-export function MessageBubble({
+function MessageBubbleBase({
   message,
   userPhotoUrl,
   userName,
@@ -676,3 +676,16 @@ export function MessageBubble({
     </div>
   );
 }
+
+export const MessageBubble = memo(
+  MessageBubbleBase,
+  (prev, next) =>
+    prev.message.id === next.message.id &&
+    prev.message.content === next.message.content &&
+    prev.message.isStreaming === next.message.isStreaming &&
+    prev.message.sources === next.message.sources &&
+    prev.message.localAttachments === next.message.localAttachments &&
+    prev.userPhotoUrl === next.userPhotoUrl &&
+    prev.userName === next.userName
+);
+

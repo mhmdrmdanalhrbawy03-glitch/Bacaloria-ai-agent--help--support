@@ -27,6 +27,9 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type {
+  AnnouncementCtaTarget,
+  AnnouncementDisplayMode,
+  AnnouncementTone,
   ChatMessageItem,
   ChatModelId,
   ConversationSummary,
@@ -35,6 +38,7 @@ import type {
   FeedbackStatus,
   FeedbackType,
   GroundingSource,
+  PlatformAnnouncementItem,
   PlatformRatingItem,
   PlatformRatingStatus,
   SupportChatAttachment,
@@ -1268,6 +1272,194 @@ export async function deleteFeedbackEntryAdmin(entryId: string): Promise<void> {
   const path = `feedbackEntries/${safeId}`;
   try {
     await deleteDoc(doc(db, 'feedbackEntries', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+const VALID_ANNOUNCEMENT_MODES: AnnouncementDisplayMode[] = ['banner', 'notification', 'both'];
+const VALID_ANNOUNCEMENT_TONES: AnnouncementTone[] = ['cosmic', 'emerald', 'amber', 'rose', 'sky'];
+const VALID_ANNOUNCEMENT_TARGETS: AnnouncementCtaTarget[] = [
+  'none',
+  'home',
+  'financial_literacy',
+  'features',
+  'docs',
+  'support',
+  'ratings',
+  'feedback',
+  'faq',
+];
+
+function mapPlatformAnnouncementDoc(
+  id: string,
+  data: Record<string, unknown>
+): PlatformAnnouncementItem {
+  const rawMode = data.displayMode as AnnouncementDisplayMode;
+  const rawTone = data.tone as AnnouncementTone;
+  const rawTarget = data.ctaTarget as AnnouncementCtaTarget;
+  return {
+    id,
+    title: String(data.title || ''),
+    message: String(data.message || ''),
+    displayMode: VALID_ANNOUNCEMENT_MODES.includes(rawMode) ? rawMode : 'both',
+    tone: VALID_ANNOUNCEMENT_TONES.includes(rawTone) ? rawTone : 'cosmic',
+    badgeLabel: String(data.badgeLabel || ''),
+    ctaLabel: String(data.ctaLabel || ''),
+    ctaTarget: VALID_ANNOUNCEMENT_TARGETS.includes(rawTarget) ? rawTarget : 'none',
+    isPinned: Boolean(data.isPinned),
+    isActive: Boolean(data.isActive),
+    createdByEmail: String(data.createdByEmail || ''),
+    createdAtMs: parseTimestampMs(data.createdAt),
+    updatedAtMs: parseTimestampMs(data.updatedAt),
+  };
+}
+
+function sortPlatformAnnouncements(items: PlatformAnnouncementItem[]): PlatformAnnouncementItem[] {
+  return [...items].sort((a, b) => {
+    if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+    return b.updatedAtMs - a.updatedAtMs;
+  });
+}
+
+export function subscribeActivePlatformAnnouncements(
+  onData: (items: PlatformAnnouncementItem[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'platformAnnouncements';
+  const q = query(collection(db, path), where('isActive', '==', true), limit(20));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = sortPlatformAnnouncements(
+        snapshot.docs.map((d) => mapPlatformAnnouncementDoc(d.id, d.data()))
+      );
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeAllPlatformAnnouncementsAdmin(
+  onData: (items: PlatformAnnouncementItem[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'platformAnnouncements';
+  const q = query(collection(db, path), limit(60));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = sortPlatformAnnouncements(
+        snapshot.docs.map((d) => mapPlatformAnnouncementDoc(d.id, d.data()))
+      );
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function savePlatformAnnouncementAdmin(
+  adminEmail: string,
+  input: {
+    title: string;
+    message: string;
+    displayMode: AnnouncementDisplayMode;
+    tone: AnnouncementTone;
+    badgeLabel?: string;
+    ctaLabel?: string;
+    ctaTarget: AnnouncementCtaTarget;
+    isPinned: boolean;
+    isActive: boolean;
+  },
+  existingId?: string
+): Promise<string> {
+  const safeId = toSafeId(
+    existingId || `ann_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  );
+  const path = `platformAnnouncements/${safeId}`;
+  const cleanTitle = input.title.trim().slice(0, 120);
+  const cleanMessage = input.message.trim().slice(0, 500);
+  const cleanBadge = (input.badgeLabel || '').trim().slice(0, 40);
+  const cleanCtaLabel =
+    input.ctaTarget === 'none' ? '' : (input.ctaLabel || '').trim().slice(0, 40);
+
+  if (cleanTitle.length < 2 || cleanMessage.length < 2) {
+    throw new Error('يرجى إدخال عنوان ونص واضحين للإعلان أو الإشعار.');
+  }
+
+  try {
+    if (existingId) {
+      await updateDoc(doc(db, 'platformAnnouncements', safeId), {
+        title: cleanTitle,
+        message: cleanMessage,
+        displayMode: input.displayMode,
+        tone: input.tone,
+        badgeLabel: cleanBadge,
+        ctaLabel: cleanCtaLabel,
+        ctaTarget: input.ctaTarget,
+        isPinned: Boolean(input.isPinned),
+        isActive: Boolean(input.isActive),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, 'platformAnnouncements', safeId), {
+        title: cleanTitle,
+        message: cleanMessage,
+        displayMode: input.displayMode,
+        tone: input.tone,
+        badgeLabel: cleanBadge,
+        ctaLabel: cleanCtaLabel,
+        ctaTarget: input.ctaTarget,
+        isPinned: Boolean(input.isPinned),
+        isActive: Boolean(input.isActive),
+        createdByEmail: adminEmail.slice(0, 200),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return safeId;
+  } catch (err) {
+    handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function togglePlatformAnnouncementAdmin(
+  id: string,
+  patch: { isActive?: boolean; isPinned?: boolean }
+): Promise<void> {
+  const safeId = toSafeId(id);
+  const path = `platformAnnouncements/${safeId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof patch.isActive === 'boolean') payload.isActive = patch.isActive;
+    if (typeof patch.isPinned === 'boolean') payload.isPinned = patch.isPinned;
+    await updateDoc(doc(db, 'platformAnnouncements', safeId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePlatformAnnouncementAdmin(id: string): Promise<void> {
+  const safeId = toSafeId(id);
+  const path = `platformAnnouncements/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'platformAnnouncements', safeId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

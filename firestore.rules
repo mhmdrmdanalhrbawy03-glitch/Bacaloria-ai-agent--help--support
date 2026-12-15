@@ -244,6 +244,31 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPlatformAnnouncement(data) {
+      return data.keys().hasAll(['title', 'message', 'displayMode', 'tone', 'badgeLabel', 'ctaLabel', 'ctaTarget', 'isPinned', 'isActive', 'createdByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'message', 'displayMode', 'tone', 'badgeLabel', 'ctaLabel', 'ctaTarget', 'isPinned', 'isActive', 'createdByEmail', 'createdAt', 'updatedAt'])
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 120
+        && data.message is string
+        && data.message.size() >= 2
+        && data.message.size() <= 500
+        && data.displayMode in ['banner', 'notification', 'both']
+        && data.tone in ['cosmic', 'emerald', 'amber', 'rose', 'sky']
+        && data.badgeLabel is string
+        && data.badgeLabel.size() <= 40
+        && data.ctaLabel is string
+        && data.ctaLabel.size() <= 40
+        && data.ctaTarget in ['none', 'home', 'financial_literacy', 'features', 'docs', 'support', 'ratings', 'feedback', 'faq']
+        && data.isPinned is bool
+        && data.isActive is bool
+        && data.createdByEmail is string
+        && data.createdByEmail.size() >= 3
+        && data.createdByEmail.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
@@ -479,6 +504,26 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    match /platformAnnouncements/{announcementId} {
+      allow get: if isValidId(announcementId)
+        && (('isActive' in existing() && existing().isActive == true) || isAdmin());
+      allow list: if ('isActive' in existing() && existing().isActive == true) || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(announcementId)
+        && isValidPlatformAnnouncement(incoming())
+        && incoming().createdByEmail == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(announcementId)
+        && isValidPlatformAnnouncement(incoming())
+        && incoming().createdByEmail == existing().createdByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'displayMode', 'tone', 'badgeLabel', 'ctaLabel', 'ctaTarget', 'isPinned', 'isActive', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(announcementId);
     }
   }
 }

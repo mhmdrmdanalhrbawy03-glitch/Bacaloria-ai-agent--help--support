@@ -471,6 +471,67 @@
         }
       },
       "required": ["ownerId", "userName", "userEmail", "type", "subject", "details", "status", "adminNote", "createdAt", "updatedAt"]
+    },
+    "PlatformAnnouncement": {
+      "title": "PlatformAnnouncement",
+      "description": "Platform-wide banner and notification announcement managed exclusively by verified admin",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "displayMode": {
+          "type": "string",
+          "enum": ["banner", "notification", "both"],
+          "maxLength": 24
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["cosmic", "emerald", "amber", "rose", "sky"],
+          "maxLength": 24
+        },
+        "badgeLabel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ctaLabel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ctaTarget": {
+          "type": "string",
+          "enum": ["none", "home", "financial_literacy", "features", "docs", "support", "ratings", "feedback", "faq"],
+          "maxLength": 32
+        },
+        "isPinned": {
+          "type": "boolean"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "message", "displayMode", "tone", "badgeLabel", "ctaLabel", "ctaTarget", "isPinned", "isActive", "createdByEmail", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -505,6 +566,10 @@
     "/feedbackEntries/{entryId}": {
       "schema": { "$ref": "#/entities/FeedbackEntry" },
       "description": "User suggestions and complaints isolated to owner and verified admin"
+    },
+    "/platformAnnouncements/{announcementId}": {
+      "schema": { "$ref": "#/entities/PlatformAnnouncement" },
+      "description": "Active platform banners and notifications readable publicly when active; created, updated, and deleted exclusively by verified admin"
     }
   }
 }

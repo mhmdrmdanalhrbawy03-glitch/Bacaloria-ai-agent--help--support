@@ -68,7 +68,9 @@ import {
   saveMessageDoc,
   signInWithGooglePopup,
   signOutUser,
+  subscribeActivePlatformAnnouncements,
   subscribeAllFeedbackEntriesAdmin,
+  subscribeAllPlatformAnnouncementsAdmin,
   subscribeAllPlatformRatingsAdmin,
   subscribeAllSupportThreadsAdmin,
   subscribeAllSupportTicketsAdmin,
@@ -85,6 +87,7 @@ import {
 } from './lib/firebase';
 import {
   ADMIN_EMAIL,
+  type AnnouncementCtaTarget,
   type AnswerStyle,
   type BaccalaureateSubject,
   type ChatMessageItem,
@@ -93,6 +96,7 @@ import {
   type FeedbackEntryItem,
   type GroundingSource,
   type LocalAttachment,
+  type PlatformAnnouncementItem,
   type PlatformRatingItem,
   type SupportThreadItem,
   type SupportTicketItem,
@@ -103,6 +107,11 @@ import { Sidebar, type SidebarTab } from './components/Sidebar';
 import { MessageBubble } from './components/MessageBubble';
 import { VoiceControls } from './components/VoiceControls';
 import { UserAvatar } from './components/UserAvatar';
+import {
+  ANNOUNCEMENT_TONE_META,
+  PlatformAnnouncementBannerStrip,
+} from './components/PlatformBannerStrip';
+import type { AdminSectionTab } from './components/WorkspacePages';
 import {
   BooksArtwork,
   HeadphonesArtwork,
@@ -413,7 +422,8 @@ async function compressImageIfNeeded(file: File): Promise<{ base64: string; mime
     reader.onerror = () => reject(new Error('تعذر قراءة الصورة.'));
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
-      if (file.size <= 1.0 * 1024 * 1024) {
+      // Keep small images untouched; compress anything above 320 KB for much faster AI vision uploads
+      if (file.size <= 320 * 1024) {
         const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
         resolve({
           base64,
@@ -430,7 +440,7 @@ async function compressImageIfNeeded(file: File): Promise<{ base64: string; mime
         resolve({ base64, mimeType: file.type || 'image/jpeg', sizeBytes: file.size, previewUrl: dataUrl });
       };
       img.onload = () => {
-        const maxDim = 1600;
+        const maxDim = 1280;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           if (width > height) {
@@ -451,10 +461,10 @@ async function compressImageIfNeeded(file: File): Promise<{ base64: string; mime
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        let compressedUrl = canvas.toDataURL('image/jpeg', 0.82);
+        let compressedUrl = canvas.toDataURL('image/jpeg', 0.8);
         let compressedBase64 = compressedUrl.split(',')[1] || '';
-        if (compressedBase64.length > 1.8 * 1024 * 1024) {
-          compressedUrl = canvas.toDataURL('image/jpeg', 0.72);
+        if (compressedBase64.length > 1.2 * 1024 * 1024) {
+          compressedUrl = canvas.toDataURL('image/jpeg', 0.7);
           compressedBase64 = compressedUrl.split(',')[1] || '';
         }
         const estBytes = Math.round((compressedBase64.length * 3) / 4);
@@ -499,6 +509,28 @@ export default function App() {
   const [adminRatings, setAdminRatings] = useState<PlatformRatingItem[]>([]);
   const [userFeedbackEntries, setUserFeedbackEntries] = useState<FeedbackEntryItem[]>([]);
   const [adminFeedbackEntries, setAdminFeedbackEntries] = useState<FeedbackEntryItem[]>([]);
+  const [activeAnnouncements, setActiveAnnouncements] = useState<PlatformAnnouncementItem[]>([]);
+  const [adminAnnouncements, setAdminAnnouncements] = useState<PlatformAnnouncementItem[]>([]);
+  const [dismissedBannerKeys, setDismissedBannerKeys] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('moeen_dismissed_banners_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [seenNotificationKeys, setSeenNotificationKeys] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('moeen_seen_notifs_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [showNotificationsMenu, setShowNotificationsMenu] = useState(false);
+  const [requestedAdminSection, setRequestedAdminSection] = useState<AdminSectionTab | null>(null);
   const [showQuickConvsMenu, setShowQuickConvsMenu] = useState(false);
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
@@ -538,6 +570,7 @@ export default function App() {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const headerMenusRef = useRef<HTMLDivElement | null>(null);
+  const notificationsMenuRef = useRef<HTMLDivElement | null>(null);
   const quickConvsRef = useRef<HTMLDivElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastRequestRef = useRef<{ prompt: string; attachments: LocalAttachment[] } | null>(null);
@@ -576,6 +609,13 @@ export default function App() {
       if (openHeaderMenu && headerMenusRef.current && !headerMenusRef.current.contains(target)) {
         setOpenHeaderMenu(null);
       }
+      if (
+        showNotificationsMenu &&
+        notificationsMenuRef.current &&
+        !notificationsMenuRef.current.contains(target)
+      ) {
+        setShowNotificationsMenu(false);
+      }
       if (showQuickConvsMenu && quickConvsRef.current && !quickConvsRef.current.contains(target)) {
         setShowQuickConvsMenu(false);
       }
@@ -583,6 +623,7 @@ export default function App() {
     const handleEscape = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpenHeaderMenu(null);
+        setShowNotificationsMenu(false);
         setShowQuickConvsMenu(false);
       }
     };
@@ -592,7 +633,7 @@ export default function App() {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, [openHeaderMenu, showQuickConvsMenu]);
+  }, [openHeaderMenu, showNotificationsMenu, showQuickConvsMenu]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -658,17 +699,25 @@ export default function App() {
         setAdminUsers([]);
         setAdminRatings([]);
         setAdminFeedbackEntries([]);
+        setAdminAnnouncements([]);
       }
     });
     return unsub;
   }, []);
 
   useEffect(() => {
-    const unsub = subscribeApprovedPlatformRatings(
+    const unsubRatings = subscribeApprovedPlatformRatings(
       (list) => setPlatformRatings(list),
       (err) => console.error(err)
     );
-    return unsub;
+    const unsubAnnouncements = subscribeActivePlatformAnnouncements(
+      (list) => setActiveAnnouncements(list),
+      (err) => console.error(err)
+    );
+    return () => {
+      unsubRatings();
+      unsubAnnouncements();
+    };
   }, []);
 
   useEffect(() => {
@@ -747,12 +796,17 @@ export default function App() {
       (list) => setAdminFeedbackEntries(list),
       (err) => console.error(err)
     );
+    const unsubAdminAnnouncements = subscribeAllPlatformAnnouncementsAdmin(
+      (list) => setAdminAnnouncements(list),
+      (err) => console.error(err)
+    );
     return () => {
       unsubTickets();
       unsubThreads();
       unsubUsers();
       unsubRatings();
       unsubFeedback();
+      unsubAdminAnnouncements();
     };
   }, [authReady, user]);
 
@@ -1016,9 +1070,9 @@ export default function App() {
       isStreaming: true,
     };
 
-    const historySnapshot = baseMessages.map((m) => ({
+    const historySnapshot = baseMessages.slice(-8).map((m) => ({
       role: m.role,
-      text: m.content,
+      text: m.content.slice(0, 3500),
     }));
 
     setMessages(
@@ -1033,28 +1087,38 @@ export default function App() {
     let usedModel: string = activeModelLabel;
 
     try {
+      void import('./components/MarkdownRenderer');
       if (currentAttachments.some((a) => a.kind === 'image' && a.previewUrl)) {
         void cacheMessageImageThumbs(userMsg.id, currentAttachments);
       }
 
-      if (user && appendUserMessage) {
-        const hadExistingUnsaved = !convId && baseMessages.length > 0;
-        convId = await ensureConversationInCloud(
-          (hadExistingUnsaved ? baseMessages[0]?.content : textToSend) ||
-            currentAttachments[0]?.name ||
-            'محادثة جديدة',
-          mode,
-          activeModelLabel
-        );
-        if (convId) {
-          if (hadExistingUnsaved) {
-            for (const priorMsg of baseMessages) {
-              await saveMessageDoc(convId, user.uid, priorMsg);
-            }
-          }
-          await saveMessageDoc(convId, user.uid, userMsg);
-        }
-      }
+      // Run cloud conversation creation & user message persistence concurrently so /api/chat starts immediately
+      let cloudPrepError: unknown = null;
+      const cloudPrepPromise: Promise<string | null> =
+        user && appendUserMessage
+          ? (async () => {
+              const hadExistingUnsaved = !convId && baseMessages.length > 0;
+              const ensuredId = await ensureConversationInCloud(
+                (hadExistingUnsaved ? baseMessages[0]?.content : textToSend) ||
+                  currentAttachments[0]?.name ||
+                  'محادثة جديدة',
+                mode,
+                activeModelLabel
+              );
+              if (ensuredId) {
+                if (hadExistingUnsaved) {
+                  for (const priorMsg of baseMessages) {
+                    await saveMessageDoc(ensuredId, user.uid, priorMsg);
+                  }
+                }
+                await saveMessageDoc(ensuredId, user.uid, userMsg);
+              }
+              return ensuredId;
+            })().catch((err) => {
+              cloudPrepError = err;
+              return convId;
+            })
+          : Promise.resolve(convId);
 
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -1091,18 +1155,30 @@ export default function App() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      let rafId: number | null = null;
+      let flushTimer: number | null = null;
+      let lastFlushMs = 0;
+
+      const flushChunksNow = () => {
+        if (flushTimer !== null) {
+          window.clearTimeout(flushTimer);
+          flushTimer = null;
+        }
+        lastFlushMs = performance.now();
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId ? { ...m, content: accumulated } : m
+          )
+        );
+      };
 
       const scheduleChunkFlush = () => {
-        if (rafId !== null) return;
-        rafId = window.requestAnimationFrame(() => {
-          rafId = null;
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantMsgId ? { ...m, content: accumulated } : m
-            )
-          );
-        });
+        const elapsed = performance.now() - lastFlushMs;
+        if (elapsed >= 55) {
+          flushChunksNow();
+          return;
+        }
+        if (flushTimer !== null) return;
+        flushTimer = window.setTimeout(flushChunksNow, 55 - elapsed);
       };
 
       try {
@@ -1134,7 +1210,7 @@ export default function App() {
               } else if (event.type === 'reset') {
                 accumulated = '';
                 finalSources = [];
-                scheduleChunkFlush();
+                flushChunksNow();
               } else if (event.type === 'done') {
                 if (event.model) usedModel = event.model;
                 if (Array.isArray(event.sources)) {
@@ -1156,9 +1232,9 @@ export default function App() {
           }
         }
       } finally {
-        if (rafId !== null) {
-          window.cancelAnimationFrame(rafId);
-          rafId = null;
+        if (flushTimer !== null) {
+          window.clearTimeout(flushTimer);
+          flushTimer = null;
         }
       }
 
@@ -1186,12 +1262,16 @@ export default function App() {
         });
       }
 
+      convId = await cloudPrepPromise;
+      if (cloudPrepError) {
+        console.error('Background cloud save warning:', cloudPrepError);
+      }
       if (user && convId) {
         await saveMessageDoc(convId, user.uid, finishedAssistant);
         await updateConversationDoc(convId, {
           mode,
           model: usedModel,
-          messageCount: historySnapshot.length + (appendUserMessage ? 2 : 1),
+          messageCount: baseMessages.length + (appendUserMessage ? 2 : 1),
           lastMessagePreview: finishedAssistant.content.slice(0, 200),
         });
       }
@@ -1389,7 +1469,56 @@ export default function App() {
         adminFeedbackEntries.some((f) => f.status === 'new') ||
         adminRatings.some((r) => r.status === 'pending'))
   );
-  const hasNotificationAlert = hasSupportAlert || hasAdminAlert;
+
+  const visiblePlatformBanners = activeAnnouncements.filter(
+    (item) =>
+      (item.displayMode === 'banner' || item.displayMode === 'both') &&
+      !dismissedBannerKeys.includes(`${item.id}:${item.updatedAtMs}`)
+  );
+
+  const platformNotifications = activeAnnouncements.filter(
+    (item) => item.displayMode === 'notification' || item.displayMode === 'both'
+  );
+
+  const unreadPlatformNotificationsCount = platformNotifications.filter(
+    (item) => !seenNotificationKeys.includes(`${item.id}:${item.updatedAtMs}`)
+  ).length;
+
+  const totalNotificationBadgeCount =
+    unreadPlatformNotificationsCount + (hasSupportAlert ? 1 : 0) + (hasAdminAlert ? 1 : 0);
+  const hasNotificationAlert = totalNotificationBadgeCount > 0;
+
+  const markNotificationsSeen = (keys: string[]) => {
+    if (keys.length === 0) return;
+    setSeenNotificationKeys((prev) => {
+      const merged = Array.from(new Set([...prev, ...keys])).slice(-80);
+      try {
+        localStorage.setItem('moeen_seen_notifs_v1', JSON.stringify(merged));
+      } catch {
+        // Ignore storage error
+      }
+      return merged;
+    });
+  };
+
+  const handleDismissBanner = (banner: PlatformAnnouncementItem) => {
+    const key = `${banner.id}:${banner.updatedAtMs}`;
+    setDismissedBannerKeys((prev) => {
+      const merged = Array.from(new Set([...prev, key])).slice(-60);
+      try {
+        localStorage.setItem('moeen_dismissed_banners_v1', JSON.stringify(merged));
+      } catch {
+        // Ignore storage error
+      }
+      return merged;
+    });
+  };
+
+  const navigateAnnouncementTarget = (target: Exclude<AnnouncementCtaTarget, 'none'>) => {
+    setShowNotificationsMenu(false);
+    setOpenHeaderMenu(null);
+    setActiveTab(target as SidebarTab);
+  };
 
   const isActiveChat = activeTab === 'home' && messages.length > 0;
   const isDesktopFullHeightTab = activeTab === 'admin';
@@ -1400,8 +1529,12 @@ export default function App() {
       : 'min-h-[100dvh] overflow-x-clip';
 
   const navigateFromHeader = (tab: SidebarTab) => {
+    if (tab === 'admin') {
+      setRequestedAdminSection(null);
+    }
     setActiveTab(tab);
     setOpenHeaderMenu(null);
+    setShowNotificationsMenu(false);
   };
 
   return (
@@ -1712,23 +1845,165 @@ export default function App() {
             </div>
           </nav>
 
-          {/* Zone 3: Wired Notification Bell + Dark-Glass Theme & Account Capsule */}
+          {/* Zone 3: Notification Center Popover + Dark-Glass Theme & Account Capsule */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setOpenHeaderMenu(null);
-                setActiveTab(hasAdminAlert ? 'admin' : 'support');
-              }}
-              className="relative w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors"
-              aria-label={hasNotificationAlert ? 'لديك إشعار جديد في الدعم الفني' : 'إشعارات الدعم الفني'}
-              title={hasNotificationAlert ? 'لديك إشعار أو رد جديد' : 'الدعم الفني المباشر'}
-            >
-              <Bell className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
-              {hasNotificationAlert && (
-                <span className="absolute top-1 right-1 sm:top-1.5 sm:right-2 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-rose-500 ring-2 ring-[#1B1254]" />
+            <div ref={notificationsMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenHeaderMenu(null);
+                  setShowNotificationsMenu((v) => !v);
+                }}
+                className="relative w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors"
+                aria-label={hasNotificationAlert ? `لديك ${totalNotificationBadgeCount} إشعارات جديدة` : 'الإشعارات والتنبيهات'}
+                title="الإشعارات وتنبيهات المنصة"
+              >
+                <Bell className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
+                {hasNotificationAlert && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold leading-[18px] text-center ring-2 ring-[#1B1254] tabular-nums">
+                    {totalNotificationBadgeCount > 9 ? '9+' : totalNotificationBadgeCount}
+                  </span>
+                )}
+              </button>
+
+              {showNotificationsMenu && (
+                <div className="fixed sm:absolute left-2 right-2 sm:left-0 sm:right-auto top-[64px] sm:top-full sm:mt-2 sm:w-96 rounded-2xl bg-white dark:bg-[#141A33] text-slate-800 dark:text-slate-100 border border-indigo-100 dark:border-slate-700 shadow-2xl p-3 z-50 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-indigo-100 dark:border-slate-800">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
+                      <Bell className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                      <span>الإشعارات وتنبيهات المنصة</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px]">
+                      {platformNotifications.length > 0 && unreadPlatformNotificationsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            markNotificationsSeen(
+                              platformNotifications.map((n) => `${n.id}:${n.updatedAtMs}`)
+                            )
+                          }
+                          className="font-semibold text-[#5028E0] dark:text-indigo-300 hover:underline"
+                        >
+                          تحديد الكل كمقروء
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNotificationsMenu(false);
+                            setRequestedAdminSection('announcements');
+                            setActiveTab('admin');
+                          }}
+                          className="px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-[#5028E0] dark:text-indigo-300 font-bold"
+                        >
+                          إدارة الإشعارات
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto space-y-2">
+                    {hasSupportAlert && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowNotificationsMenu(false);
+                          setActiveTab('support');
+                        }}
+                        className="w-full text-right p-2.5 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 hover:brightness-95 transition-all space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+                          <span>رد جديد من الدعم الفني</span>
+                          <span className="w-2 h-2 rounded-full bg-rose-500" />
+                        </div>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                          لديك رسالة غير مقروءة في محادثة الدعم المباشر. اضغط للفتح.
+                        </p>
+                      </button>
+                    )}
+
+                    {hasAdminAlert && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowNotificationsMenu(false);
+                          setRequestedAdminSection('chats');
+                          setActiveTab('admin');
+                        }}
+                        className="w-full text-right p-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 hover:brightness-95 transition-all space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
+                          <span>تنبيهات الإدارة بانتظار المراجعة</span>
+                          <span className="w-2 h-2 rounded-full bg-amber-500" />
+                        </div>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                          توجد محادثات دعم أو تقييمات أو اقتراحات جديدة في لوحة الإدارة.
+                        </p>
+                      </button>
+                    )}
+
+                    {platformNotifications.length === 0 && !hasSupportAlert && !hasAdminAlert ? (
+                      <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400 space-y-1.5">
+                        <Bell className="w-7 h-7 mx-auto text-slate-300 dark:text-slate-600" />
+                        <p>لا توجد إشعارات جديدة في الوقت الحالي.</p>
+                      </div>
+                    ) : (
+                      platformNotifications.map((item) => {
+                        const key = `${item.id}:${item.updatedAtMs}`;
+                        const isUnread = !seenNotificationKeys.includes(key);
+                        const meta = ANNOUNCEMENT_TONE_META[item.tone] || ANNOUNCEMENT_TONE_META.cosmic;
+                        const timeLabel = new Date(item.updatedAtMs).toLocaleDateString('ar-EG', {
+                          month: 'short',
+                          day: 'numeric',
+                        });
+                        return (
+                          <div
+                            key={item.id}
+                            onClick={() => markNotificationsSeen([key])}
+                            className={`p-3 rounded-xl border transition-colors cursor-pointer space-y-1.5 ${
+                              isUnread
+                                ? 'bg-indigo-50/70 dark:bg-indigo-950/35 border-indigo-200 dark:border-indigo-800/70'
+                                : 'bg-[#FAFBFD] dark:bg-slate-900/70 border-indigo-100/70 dark:border-slate-800'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dotColorClass}`} />
+                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {item.title}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0 text-[10px] text-slate-400 tabular-nums">
+                                <span>{timeLabel}</span>
+                                {isUnread && <span className="w-2 h-2 rounded-full bg-[#5028E0]" />}
+                              </div>
+                            </div>
+                            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                              {item.message}
+                            </p>
+                            {item.ctaTarget !== 'none' && item.ctaLabel.trim() && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  markNotificationsSeen([key]);
+                                  navigateAnnouncementTarget(item.ctaTarget as Exclude<AnnouncementCtaTarget, 'none'>);
+                                }}
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#5028E0] dark:text-indigo-300 hover:underline"
+                              >
+                                <span>{item.ctaLabel}</span>
+                                <ArrowLeft className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
               )}
-            </button>
+            </div>
 
             <div className="flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-xs shrink-0">
               <button
@@ -1836,6 +2111,18 @@ export default function App() {
 
         <div className="flex-1 flex min-w-0 min-h-0 p-2 sm:p-3.5 gap-3">
           <main className="flex-1 flex flex-col min-w-0 min-h-0 gap-3">
+            {activeTab !== 'admin' && visiblePlatformBanners.length > 0 && (
+              <PlatformAnnouncementBannerStrip
+                banners={visiblePlatformBanners}
+                isAdmin={isAdmin}
+                onNavigate={navigateAnnouncementTarget}
+                onDismiss={handleDismissBanner}
+                onOpenAdminStudio={() => {
+                  setRequestedAdminSection('announcements');
+                  setActiveTab('admin');
+                }}
+              />
+            )}
             {activeTab === 'features' ? (
               <Suspense
                 fallback={
@@ -1940,6 +2227,8 @@ export default function App() {
                   users={adminUsers}
                   feedbackEntries={adminFeedbackEntries}
                   platformRatings={adminRatings}
+                  announcements={adminAnnouncements}
+                  requestedSection={requestedAdminSection}
                 />
               </Suspense>
             ) : activeTab === 'files' ? (
