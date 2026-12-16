@@ -1361,30 +1361,72 @@ const STYLE_ENHANCERS: Record<string, string> = {
   artistic: 'editorial digital illustration, fine artistic brushwork, balanced vibrant palette, museum quality',
 };
 
-async function enhancePromptForFreeRaster(rawPrompt: string, style = 'realistic'): Promise<string> {
+async function enhancePromptForFreeRaster(
+  rawPrompt: string,
+  style = 'realistic'
+): Promise<{ prompt: string; translatedOk: boolean }> {
   const styleSuffix = STYLE_ENHANCERS[style] || STYLE_ENHANCERS.realistic;
   const hasArabic = /[\u0600-\u06FF]/.test(rawPrompt);
   if (!hasArabic) {
-    return `${rawPrompt.slice(0, 420)}, ${styleSuffix}`;
+    return { prompt: `${rawPrompt.slice(0, 420)}, ${styleSuffix}`, translatedOk: true };
   }
+
+  const translateModels = Array.from(
+    new Set([
+      ...['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.7-flash'].filter(
+        (m) => !isModelInCooldown(m)
+      ),
+      'gemini-3.1-flash-lite',
+      'gemini-3.5-flash-lite',
+    ])
+  );
+
+  for (let i = 0; i < translateModels.length; i += 1) {
+    const m = translateModels[i];
+    try {
+      const ai = getAiClient(i);
+      const res = await ai.models.generateContent({
+        model: m,
+        contents: `Translate this Arabic image description accurately into ONE concise English image prompt. Keep EVERY exact subject, person, animal, object, action, color, and setting from the Arabic text without changing or inventing unrelated elements. Append visual style: "${styleSuffix}". Output ONLY the English prompt (no quotes, no Arabic, max 55 words).\nArabic description: "${rawPrompt.slice(0, 500)}"`,
+        config: {
+          abortSignal: AbortSignal.timeout(7500),
+          thinkingConfig: m.includes('flash-lite')
+            ? { thinkingLevel: ThinkingLevel.MINIMAL }
+            : undefined,
+        },
+      });
+      const out = (res.text || '').replace(/["\n\r]+/g, ' ').trim();
+      if (out && !/[\u0600-\u06FF]/.test(out)) {
+        markModelHealthy(m);
+        return { prompt: out.slice(0, 480), translatedOk: true };
+      }
+    } catch (err) {
+      markModelDegraded(m, err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // Backup free translator so raw Arabic never leaks to raster engines
   try {
-    const ai = getAiClient();
-    const res = await ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
-      contents: `Translate and expand this Arabic image description into ONE concise, vivid, photorealistic English prompt for an image generator (no Arabic text, no quotes, max 45 words). Style: ${styleSuffix}.\nArabic description: "${rawPrompt.slice(0, 500)}"`,
-      config: {
-        abortSignal: AbortSignal.timeout(5500),
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-      },
-    });
-    const out = (res.text || '').replace(/["\n\r]+/g, ' ').trim();
-    if (out && !/[\u0600-\u06FF]/.test(out)) {
-      return out.slice(0, 460);
+    const gtxUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&q=${encodeURIComponent(
+      rawPrompt.slice(0, 450)
+    )}`;
+    const trRes = await fetch(gtxUrl, { signal: AbortSignal.timeout(5000) });
+    if (trRes.ok) {
+      const trData = (await trRes.json()) as unknown[];
+      const segments = Array.isArray(trData?.[0]) ? (trData[0] as unknown[][]) : [];
+      const translated = segments
+        .map((seg) => (typeof seg?.[0] === 'string' ? seg[0] : ''))
+        .join(' ')
+        .trim();
+      if (translated && !/[\u0600-\u06FF]/.test(translated)) {
+        return { prompt: `${translated.slice(0, 400)}, ${styleSuffix}`, translatedOk: true };
+      }
     }
   } catch {
-    // Fall back gracefully
+    // Fall through
   }
-  return `${rawPrompt.slice(0, 320)}, ${styleSuffix}`;
+
+  return { prompt: rawPrompt.slice(0, 320), translatedOk: false };
 }
 
 export async function handleGenerateImage(body: {
@@ -1415,7 +1457,7 @@ export async function handleGenerateImage(body: {
   const allowDiagramFallback = body.allowDiagramFallback !== false;
 
   const isExplicitDiagramPrompt =
-    /(?:مخطط|إنفوجرافيك|انفوجرافيك|خريطة ذهنية|بطاقة مراجعة|رسم بياني|جدول مقارنة|diagram|infographic|flowchart)/i.test(
+    /(?:مخطط|إنفوجرافيك|انفوجرافيك|خريطة ذهنية|بطاقة مراجعة|رسم بياني|جدول مقارنة|بوستر تعليمي|diagram|infographic|flowchart)/i.test(
       prompt
     ) &&
     !/(?:صورة واقعية|واقعي|تصوير|فوتوغراف|سينمائي|3d|غلاف|photorealistic|portrait|landscape)/i.test(
@@ -1432,47 +1474,52 @@ export async function handleGenerateImage(body: {
 
   // Step 1: 100% Free Realistic Photo Engine (Pollinations Flux / Sana — zero API key or paid credits!)
   if (!wantsDiagramOnly) {
-    enhancedPrompt = await enhancePromptForFreeRaster(prompt, style);
-    const seed = Math.floor(10000 + Math.random() * 899999);
-    const polModels =
-      requestedModel === 'pollinations-sana'
-        ? ['sana', 'flux']
-        : ['flux', 'sana'];
+    const translation = await enhancePromptForFreeRaster(prompt, style);
+    enhancedPrompt = translation.prompt;
 
-    for (const polModel of polModels) {
-      const targetUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
-        enhancedPrompt
-      )}?width=${dims.width}&height=${dims.height}&nologo=true&enhance=true&model=${polModel}&seed=${seed}`;
-      if (!directClientFallbackUrl) directClientFallbackUrl = targetUrl;
+    // Only query raster diffusion models with verified English visual prompt
+    if (translation.translatedOk) {
+      const seed = Math.floor(10000 + Math.random() * 899999);
+      const polModels =
+        requestedModel === 'pollinations-sana'
+          ? ['sana', 'flux']
+          : ['flux', 'sana'];
 
-      try {
-        const imgRes = await fetch(targetUrl, {
-          signal: AbortSignal.timeout(22000),
-          headers: { Accept: 'image/*' },
-        });
-        if (imgRes.ok) {
-          const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
-          if (ct.startsWith('image/')) {
-            const buf = Buffer.from(await imgRes.arrayBuffer());
-            if (buf.byteLength > 1024 && buf.byteLength <= 15 * 1024 * 1024) {
-              return {
-                status: 200,
-                payload: {
-                  kind: 'raster',
-                  mimeType: ct,
-                  dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
-                  width: dims.width,
-                  height: dims.height,
-                  modelUsed: polModel === 'sana' ? 'Sana Free' : 'Flux Realism Free',
-                  provider: 'pollinations-free',
-                  translatedPrompt: enhancedPrompt,
-                },
-              };
+      for (const polModel of polModels) {
+        const targetUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
+          enhancedPrompt
+        )}?width=${dims.width}&height=${dims.height}&nologo=true&enhance=false&model=${polModel}&seed=${seed}`;
+        if (!directClientFallbackUrl) directClientFallbackUrl = targetUrl;
+
+        try {
+          const imgRes = await fetch(targetUrl, {
+            signal: AbortSignal.timeout(22000),
+            headers: { Accept: 'image/*' },
+          });
+          if (imgRes.ok) {
+            const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+            if (ct.startsWith('image/')) {
+              const buf = Buffer.from(await imgRes.arrayBuffer());
+              if (buf.byteLength > 1024 && buf.byteLength <= 15 * 1024 * 1024) {
+                return {
+                  status: 200,
+                  payload: {
+                    kind: 'raster',
+                    mimeType: ct,
+                    dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+                    width: dims.width,
+                    height: dims.height,
+                    modelUsed: polModel === 'sana' ? 'Sana Free' : 'Flux Realism Free',
+                    provider: 'pollinations-free',
+                    translatedPrompt: enhancedPrompt,
+                  },
+                };
+              }
             }
           }
+        } catch {
+          // Try next free model or browser-side direct free fetch
         }
-      } catch {
-        // Try next free model or browser-side direct free fetch
       }
     }
 
