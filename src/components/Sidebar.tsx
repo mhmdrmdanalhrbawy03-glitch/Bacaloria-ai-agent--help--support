@@ -22,6 +22,7 @@ import {
   Sparkles,
   Star,
   Trash2,
+  Wand2,
   X,
 } from 'lucide-react';
 import { resolveUserPhotoUrl } from '../lib/firebase';
@@ -30,6 +31,7 @@ import { UserAvatar } from './UserAvatar';
 
 export type SidebarTab =
   | 'home'
+  | 'studio'
   | 'financial_literacy'
   | 'files'
   | 'docs'
@@ -111,6 +113,7 @@ export function Sidebar({
 
   const navItems: { id: SidebarTab; label: string; icon: typeof Home }[] = [
     { id: 'home', label: 'الدردشة الرئيسية', icon: Home },
+    { id: 'studio', label: 'استوديو الصور والملفات', icon: Wand2 },
     { id: 'financial_literacy', label: 'الثقافة المالية (2 بكالوريا)', icon: Coins },
     { id: 'files', label: 'ملفاتي والوسائط', icon: FolderOpen },
     { id: 'docs', label: 'مواد البكالوريا', icon: FileText },

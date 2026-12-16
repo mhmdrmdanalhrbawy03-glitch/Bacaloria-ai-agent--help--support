@@ -20,6 +20,49 @@ function resolveApiKeyPool(): string[] {
   return Array.from(new Set(combined));
 }
 
+export function getOrcaRouterKey(): string {
+  return (process.env.ORCAROUTER_API_KEY || '').trim();
+}
+
+const ORCA_BASE_URL = 'https://api.orcarouter.ai/v1';
+
+async function callOrcaChatCompletion(
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+  model = 'orcarouter/free',
+  timeoutMs = 20000
+): Promise<{ text: string; model: string }> {
+  const key = getOrcaRouterKey();
+  if (!key) {
+    throw new Error('ORCA_NOT_CONFIGURED');
+  }
+  const res = await fetch(`${ORCA_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${key}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.35,
+    }),
+  });
+  const rawText = await res.text();
+  if (!res.ok) {
+    throw new Error(`ORCA_${res.status}:${rawText.slice(0, 300)}`);
+  }
+  const json = JSON.parse(rawText) as {
+    model?: string;
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const content = (json.choices?.[0]?.message?.content || '').trim();
+  if (!content) {
+    throw new Error('ORCA_EMPTY_RESPONSE');
+  }
+  return { text: content, model: json.model || model };
+}
+
 export function getAiClient(keyIndex = 0) {
   const pool = resolveApiKeyPool();
   if (pool.length === 0) {
@@ -1005,6 +1048,40 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         }
       }
 
+      // Cross-provider rescue via OrcaRouter when configured and no binary attachments
+      if (
+        lastErr &&
+        !hasAttachments &&
+        getOrcaRouterKey() &&
+        !(lastErr instanceof Error && lastErr.message.startsWith('USER_FRIENDLY_ERROR:'))
+      ) {
+        const orcaMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+          { role: 'system', content: systemInstruction },
+          ...history
+            .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+            .map((m) => ({
+              role: (m.role === 'assistant' ? 'assistant' : 'user') as 'assistant' | 'user',
+              content: m.text.slice(0, 3500),
+            })),
+          { role: 'user', content: currentMessage.trim() },
+        ];
+        for (const orcaModel of ['orcarouter/free', 'google/gemini-2.5-flash-lite']) {
+          try {
+            const orcaRes = await callOrcaChatCompletion(orcaMessages, orcaModel, 18000);
+            if (pendingResetOnNextChunk || streamedAnyChunk) {
+              sourceUrls.clear();
+              sendEvent({ type: 'reset' });
+            }
+            activeModel = orcaRes.model;
+            sendEvent({ type: 'chunk', text: orcaRes.text });
+            lastErr = null;
+            break;
+          } catch {
+            // Fall through to original Gemini error reporting if Orca lacks credits/rate-limits
+          }
+        }
+      }
+
       if (lastErr) {
         throw lastErr;
       }
@@ -1294,4 +1371,464 @@ export async function fetchAllowedAvatar(
     return { status: 504 };
   }
 }
+
+function isSafeHttpsImageUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host === '169.254.169.254'
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeSvgMarkup(rawSvg: string): string {
+  const match = rawSvg.match(/<svg[\s\S]*?<\/svg>/i);
+  if (!match) return '';
+  let svg = match[0];
+  svg = svg
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<object[\s\S]*?<\/object>/gi, '')
+    .replace(/<embed[\s\S]*?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(?:href|xlink:href)\s*=\s*(?:"\s*(?:javascript:|data:text\/html)[^"]*"|'\s*(?:javascript:|data:text\/html)[^']*')/gi, '');
+  if (!/xmlns\s*=/.test(svg)) {
+    svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  return svg;
+}
+
+const ASPECT_RATIO_DIMENSIONS: Record<string, { size: string; width: number; height: number }> = {
+  '1:1': { size: '1024x1024', width: 1024, height: 1024 },
+  '16:9': { size: '1344x768', width: 1280, height: 720 },
+  '4:3': { size: '1152x896', width: 1024, height: 768 },
+  '3:4': { size: '896x1152', width: 768, height: 1024 },
+  '9:16': { size: '768x1344', width: 720, height: 1280 },
+};
+
+const ALLOWED_IMAGE_MODELS = new Set([
+  'auto',
+  'minimax/minimax-h3-image-highspeed',
+  'google/imagen-4.0-fast-generate-001',
+  'gpt-image-2.5-flare',
+  'google/imagen-4.0-generate-001',
+]);
+
+export async function handleGenerateImage(body: {
+  prompt?: string;
+  aspectRatio?: string;
+  model?: string;
+  mode?: string;
+  allowDiagramFallback?: boolean;
+}) {
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  if (!prompt || prompt.length > 2000) {
+    return {
+      status: 400,
+      payload: { error: 'يرجى كتابة وصف واضح للصورة أو المخطط (بحد أقصى 2000 حرف).' },
+    };
+  }
+
+  const aspectKey =
+    typeof body.aspectRatio === 'string' && ASPECT_RATIO_DIMENSIONS[body.aspectRatio]
+      ? body.aspectRatio
+      : '16:9';
+  const dims = ASPECT_RATIO_DIMENSIONS[aspectKey];
+  const requestedModel =
+    typeof body.model === 'string' && ALLOWED_IMAGE_MODELS.has(body.model) ? body.model : 'auto';
+  const mode = body.mode === 'diagram' || body.mode === 'raster' ? body.mode : 'auto';
+  const allowDiagramFallback = body.allowDiagramFallback !== false;
+
+  let orcaCreditsNeeded = false;
+  let lastRasterError = '';
+
+  // Step 1: Try OrcaRouter real raster image generation when configured & mode != diagram
+  const orcaKey = getOrcaRouterKey();
+  if (mode !== 'diagram' && orcaKey) {
+    const orcaModels =
+      requestedModel === 'auto'
+        ? [
+            'minimax/minimax-h3-image-highspeed',
+            'google/imagen-4.0-fast-generate-001',
+            'gpt-image-2.5-flare',
+          ]
+        : [requestedModel, 'minimax/minimax-h3-image-highspeed'];
+
+    for (const imgModel of Array.from(new Set(orcaModels))) {
+      try {
+        const res = await fetch(`${ORCA_BASE_URL}/images/generations`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(28000),
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${orcaKey}`,
+          },
+          body: JSON.stringify({
+            model: imgModel,
+            prompt,
+            n: 1,
+            size: dims.size,
+            response_format: 'b64_json',
+          }),
+        });
+
+        const rawText = await res.text();
+        if (!res.ok) {
+          lastRasterError = rawText;
+          if (
+            res.status === 402 ||
+            rawText.includes('insufficient_quota') ||
+            rawText.includes('out of credits') ||
+            rawText.includes('free_quota_exhausted')
+          ) {
+            orcaCreditsNeeded = true;
+            break;
+          }
+          continue;
+        }
+
+        const parsed = JSON.parse(rawText) as {
+          data?: Array<{ b64_json?: string; url?: string }>;
+        };
+        const first = parsed.data?.[0];
+        if (first?.b64_json) {
+          return {
+            status: 200,
+            payload: {
+              kind: 'raster',
+              mimeType: 'image/png',
+              dataUrl: `data:image/png;base64,${first.b64_json}`,
+              width: dims.width,
+              height: dims.height,
+              modelUsed: imgModel,
+              provider: 'orcarouter',
+              orcaCreditsNeeded: false,
+            },
+          };
+        }
+
+        if (first?.url) {
+          const safeUrl = isSafeHttpsImageUrl(first.url);
+          if (safeUrl) {
+            const imgRes = await fetch(safeUrl.toString(), {
+              signal: AbortSignal.timeout(15000),
+            });
+            if (imgRes.ok) {
+              const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+              if (ct.startsWith('image/')) {
+                const buf = Buffer.from(await imgRes.arrayBuffer());
+                if (buf.byteLength > 0 && buf.byteLength <= 12 * 1024 * 1024) {
+                  return {
+                    status: 200,
+                    payload: {
+                      kind: 'raster',
+                      mimeType: ct,
+                      dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+                      width: dims.width,
+                      height: dims.height,
+                      modelUsed: imgModel,
+                      provider: 'orcarouter',
+                      orcaCreditsNeeded: false,
+                    },
+                  };
+                }
+              }
+            }
+          }
+        }
+      } catch (err) {
+        lastRasterError = err instanceof Error ? err.message : String(err);
+      }
+    }
+  }
+
+  // Step 2: Try Gemini native image models when available & mode != diagram
+  if (mode !== 'diagram') {
+    for (const gImgModel of ['gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']) {
+      try {
+        const ai = getAiClient();
+        const r = await ai.models.generateContent({
+          model: gImgModel,
+          contents: prompt,
+          config: {
+            abortSignal: AbortSignal.timeout(20000),
+            responseModalities: ['IMAGE'],
+          },
+        });
+        const parts = r.candidates?.[0]?.content?.parts || [];
+        const imgPart = parts.find((p) => p.inlineData?.data);
+        if (imgPart?.inlineData?.data) {
+          const mime = imgPart.inlineData.mimeType || 'image/png';
+          return {
+            status: 200,
+            payload: {
+              kind: 'raster',
+              mimeType: mime,
+              dataUrl: `data:${mime};base64,${imgPart.inlineData.data}`,
+              width: dims.width,
+              height: dims.height,
+              modelUsed: gImgModel,
+              provider: 'gemini-image',
+              orcaCreditsNeeded,
+            },
+          };
+        }
+      } catch {
+        // Continue to vector diagram studio fallback
+      }
+    }
+  }
+
+  // Step 3: Educational SVG/PNG Visual Poster Studio (works 100% free 24/7!)
+  if (!allowDiagramFallback && mode === 'raster') {
+    return {
+      status: orcaCreditsNeeded ? 402 : 503,
+      payload: {
+        error: orcaCreditsNeeded
+          ? 'مفتاح OrcaRouter مضاف بنجاح لكنه يحتاج شحن رصيد على حساب OrcaRouter لتوليد الصور الواقعية. فعّل خيار «مخطط تعليمي بصري» للإنشاء الفوري مجاناً!'
+          : `تعذر توليد الصورة الواقعية حالياً (${lastRasterError.slice(0, 80) || 'مشغول مؤقتاً'}).`,
+        orcaCreditsNeeded,
+      },
+    };
+  }
+
+  try {
+    const diagramPrompt = `أنشئ كود <svg> احترافياً متكاملاً وعالي الجمال (بصيغة SVG صالحة 100% فقط دون أي نص خارج <svg>...</svg>) بأبعاد viewBox="0 0 ${dims.width} ${dims.height}" ليكون بوستراً/مخططاً بصرياً عربياً RTL عن الموضوع التالي:
+"${prompt}"
+
+شروط التصميم الصارمة:
+1. استخدم خلفية جذابة بتدرج ألوان هادئ ومتناسق (#F8FAFF مع لمسات #5028E0 و #0F766E و #1E1B4B) وإطارات نظيفة بزوايا دائرية (rx="18").
+2. العنوان الرئيسي كبير وواضح في الأعلى بالخط العربي ('IBM Plex Sans Arabic', sans-serif) مع عنوان فرعي أنيق، وتأكد أن كل النصوص داخل الصناديق وبمسافات آمنة دون تداخل أو قصّ.
+3. قسّم المحتوى إلى بطاقات/صناديق مرتبة (3 إلى 5 عناصر) مع أسهم أو أرقام أو أيقونات هندسية بسيطة بالـ SVG، ومعلومات علمية/تعليمية دقيقة 100% مرتبطة بالوصف.
+4. أضف في أسفل البوستر شريطاً صغيراً باسم «مُعِين AI — استوديو الصور التعليمية».
+5. ممنوع نهائياً استخدام <script> أو <foreignObject> أو روابط خارجية.`;
+
+    const diagramModels = [
+      ...['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'].filter(
+        (m) => !isModelInCooldown(m)
+      ),
+      'gemini-3.1-flash-lite',
+      'gemini-3.5-flash-lite',
+    ];
+
+    for (let idx = 0; idx < diagramModels.length; idx += 1) {
+      const m = diagramModels[idx];
+      try {
+        const ai = getAiClient(idx);
+        const res = await ai.models.generateContent({
+          model: m,
+          contents: diagramPrompt,
+          config: {
+            abortSignal: AbortSignal.timeout(22000),
+            thinkingConfig: m.includes('flash-lite')
+              ? { thinkingLevel: ThinkingLevel.LOW }
+              : undefined,
+          },
+        });
+        const cleanSvg = sanitizeSvgMarkup(res.text || '');
+        if (cleanSvg && cleanSvg.includes('</svg>')) {
+          markModelHealthy(m);
+          const encoded = Buffer.from(cleanSvg, 'utf8').toString('base64');
+          return {
+            status: 200,
+            payload: {
+              kind: 'svg',
+              mimeType: 'image/svg+xml',
+              svgMarkup: cleanSvg,
+              dataUrl: `data:image/svg+xml;base64,${encoded}`,
+              width: dims.width,
+              height: dims.height,
+              modelUsed: m,
+              provider: 'diagram-studio',
+              orcaCreditsNeeded,
+            },
+          };
+        }
+      } catch (err) {
+        const raw = err instanceof Error ? err.message : String(err);
+        markModelDegraded(m, raw);
+      }
+    }
+
+    return {
+      status: 503,
+      payload: {
+        error: 'تعذر توليد المخطط البصري حالياً. أعد المحاولة بعد ثوانٍ.',
+        orcaCreditsNeeded,
+      },
+    };
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    return {
+      status: formatted.status,
+      payload: { error: formatted.message, orcaCreditsNeeded },
+    };
+  }
+}
+
+const ALLOWED_FILE_FORMATS = new Set(['doc', 'pdf', 'md', 'txt', 'csv', 'html']);
+const ALLOWED_DOC_TYPES = new Set(['summary', 'exam', 'worksheet', 'schedule', 'flashcards']);
+
+export async function handleGenerateFile(body: {
+  prompt?: string;
+  fileFormat?: string;
+  docType?: string;
+  subject?: string;
+}) {
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  if (!prompt || prompt.length > 3000) {
+    return {
+      status: 400,
+      payload: { error: 'يرجى كتابة موضوع الملف أو المحتوى المطلوب (بحد أقصى 3000 حرف).' },
+    };
+  }
+
+  const fileFormat =
+    typeof body.fileFormat === 'string' && ALLOWED_FILE_FORMATS.has(body.fileFormat)
+      ? body.fileFormat
+      : 'doc';
+  const docType =
+    typeof body.docType === 'string' && ALLOWED_DOC_TYPES.has(body.docType)
+      ? body.docType
+      : 'summary';
+  const subjectKey = typeof body.subject === 'string' && SUBJECT_LABELS[body.subject] ? body.subject : 'general';
+  const subjectLabel = SUBJECT_LABELS[subjectKey];
+
+  const docTypeNames: Record<string, string> = {
+    summary: 'مذكرة شرح ومراجعة شاملة منظمة',
+    exam: 'نموذج امتحان متدرج الصعوبة مع نموذج الإجابة الكامل في النهاية',
+    worksheet: 'ورقة عمل تدريبية مع تمارين محلولة وأخرى للطالب',
+    schedule: 'جدول منظم للمذاكرة أو المقارنات التفصيلية',
+    flashcards: 'بطاقات استذكار سريعة (سؤال وجواب مركز)',
+  };
+
+  const isCsv = fileFormat === 'csv';
+  const systemPrompt = isCsv
+    ? `أنت منشئ ملفات وجداول تعليمية خبير. التخصص: ${subjectLabel}.
+المطلوب: توليد جدول بيانات بصيغة CSV صالحة 100% فقط (بدون أي مقدمة أو شرح أو علامات \`\`\`).
+- السطر الأول: رؤوس الأعمدة باللغة العربية (3 إلى 5 أعمدة واضحة).
+- كل سطر يمثل صفاً حقيقياً مفيداً ومضبوطاً علمياً ومنهجياً.
+- ضع القيم التي تحتوي على فاصلة بين علامتي تنصيص مزدوجتين "...".`
+    : `أنت مؤلف مذكرات ومناهج تعليمية خبير في منصة مُعِين AI. التخصص: ${subjectLabel}.
+المطلوب إنشاء ملف من نوع: "${docTypeNames[docType]}" جاهز للطباعة والتحميل بصيغة Markdown عربية متقنة ومنسقة بأعلى جودة.
+قواعد الصياغة:
+1. ابدأ بعنون رئيسي واضح بعلامة \`# \` في السطر الأول.
+2. قسّم الملف بأقسام واضحة (\`## \`) وقوائم مرقمة وجداول Markdown عند المقارنات، واستخدم المعادلات بـ \`$$ ... $$\` عند الحاجة.
+3. التزم بالدقة العلمية والمنهجية التامة (100% بلا أخطاء).
+4. لا تضف أي عبارات محادثة جانبية مثل "تفضل الملف"، واكتب محتوى المستند الاحترافي مباشرة.`;
+
+  const userPrompt = `أنشئ ملف (${docTypeNames[docType]}) حول الموضوع التالي:\n${prompt}`;
+
+  let content = '';
+  let modelUsed = '';
+  let provider = 'gemini';
+
+  // 1) Try OrcaRouter first when configured & responsive
+  const orcaKey = getOrcaRouterKey();
+  if (orcaKey) {
+    try {
+      const orcaRes = await callOrcaChatCompletion(
+        [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        'orcarouter/free',
+        12000
+      );
+      content = orcaRes.text;
+      modelUsed = orcaRes.model;
+      provider = 'orcarouter';
+    } catch {
+      // Seamless automatic failover to Gemini active pool
+    }
+  }
+
+  // 2) Active Gemini pool (fast & free)
+  if (!content) {
+    const fileModels = [
+      ...['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'].filter(
+        (m) => !isModelInCooldown(m)
+      ),
+      'gemini-3.1-flash-lite',
+      'gemini-3.5-flash-lite',
+    ];
+    let lastErr: unknown = null;
+    for (let idx = 0; idx < fileModels.length; idx += 1) {
+      const m = fileModels[idx];
+      try {
+        const ai = getAiClient(idx);
+        const res = await ai.models.generateContent({
+          model: m,
+          contents: userPrompt,
+          config: {
+            systemInstruction: systemPrompt,
+            abortSignal: AbortSignal.timeout(25000),
+            thinkingConfig: m.includes('flash-lite')
+              ? { thinkingLevel: ThinkingLevel.LOW }
+              : undefined,
+          },
+        });
+        const txt = (res.text || '').trim();
+        if (txt) {
+          markModelHealthy(m);
+          content = txt;
+          modelUsed = m;
+          provider = 'gemini';
+          break;
+        }
+      } catch (err) {
+        lastErr = err;
+        markModelDegraded(m, err instanceof Error ? err.message : String(err));
+      }
+    }
+    if (!content && lastErr) {
+      const formatted = formatGeminiError(lastErr);
+      return { status: formatted.status, payload: { error: formatted.message } };
+    }
+  }
+
+  if (isCsv) {
+    content = content
+      .replace(/^```(?:csv)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+  }
+
+  const firstHeading = content.match(/^#\s+(.+)$/m)?.[1]?.trim() || prompt.slice(0, 60);
+  const safeSlug = firstHeading
+    .replace(/[\\/:*?"<>|]+/g, '')
+    .replace(/\s+/g, '_')
+    .slice(0, 48) || 'moeen_file';
+  const ext = fileFormat === 'pdf' ? 'pdf' : fileFormat;
+
+  return {
+    status: 200,
+    payload: {
+      title: firstHeading,
+      content,
+      suggestedFilename: `${safeSlug}.${ext}`,
+      fileFormat,
+      docType,
+      provider,
+      modelUsed,
+    },
+  };
+}
+
 

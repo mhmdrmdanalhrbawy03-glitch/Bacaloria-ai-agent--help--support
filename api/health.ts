@@ -11,6 +11,7 @@ export default function handler(_req: unknown, res: VercelResponse) {
     status: 'operational',
     uptimeSec: Math.floor(process.uptime()),
     aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    orcaConfigured: Boolean(process.env.ORCAROUTER_API_KEY),
     timestamp: Date.now(),
   });
 }

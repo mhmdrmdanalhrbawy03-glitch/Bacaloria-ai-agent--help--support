@@ -1,7 +1,14 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
-import { fetchAllowedAvatar, handleChatStream, handleTranscribe, handleTts } from './api/_lib/aiCore.ts';
+import {
+  fetchAllowedAvatar,
+  handleChatStream,
+  handleGenerateFile,
+  handleGenerateImage,
+  handleTranscribe,
+  handleTts,
+} from './api/_lib/aiCore.ts';
 
 dotenv.config();
 
@@ -17,6 +24,7 @@ app.get('/api/health', (_req, res) => {
     status: 'operational',
     uptimeSec: Math.floor(process.uptime()),
     aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    orcaConfigured: Boolean(process.env.ORCAROUTER_API_KEY),
     timestamp: Date.now(),
   });
 });
@@ -48,6 +56,16 @@ app.post('/api/transcribe', async (req, res) => {
 
 app.post('/api/tts', async (req, res) => {
   const result = await handleTts(req.body || {});
+  res.status(result.status).json(result.payload);
+});
+
+app.post('/api/generate-image', async (req, res) => {
+  const result = await handleGenerateImage(req.body || {});
+  res.status(result.status).json(result.payload);
+});
+
+app.post('/api/generate-file', async (req, res) => {
+  const result = await handleGenerateFile(req.body || {});
   res.status(result.status).json(result.payload);
 });
 

@@ -57,6 +57,7 @@ import {
   Sun,
   Timer,
   User as UserIcon,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -136,6 +137,9 @@ const LazyAdminDashboardPage = lazy(() =>
 );
 const LazyFinancialLiteracyFullPage = lazy(() =>
   import('./components/WorkspacePages').then((m) => ({ default: m.FinancialLiteracyFullPage }))
+);
+const LazyCreativeStudioPage = lazy(() =>
+  import('./components/CreativeStudioPage').then((m) => ({ default: m.CreativeStudioPage }))
 );
 
 const HERO_IMAGE_URL = '/src/assets/images/hero_ai_tutor_banner_1797190838475.jpg';
@@ -1825,7 +1829,7 @@ export default function App() {
                 type="button"
                 onClick={() => setOpenHeaderMenu((m) => (m === 'tools' ? null : 'tools'))}
                 className={`inline-flex items-center gap-1.5 px-2.5 xl:px-3.5 py-1.5 xl:py-2 rounded-full transition-colors whitespace-nowrap shrink-0 ${
-                  openHeaderMenu === 'tools' || activeTab === 'features' || activeTab === 'files' || activeTab === 'settings'
+                  openHeaderMenu === 'tools' || activeTab === 'studio' || activeTab === 'features' || activeTab === 'files' || activeTab === 'settings'
                     ? 'bg-white/15 text-white'
                     : 'text-indigo-100/90 hover:bg-white/10 hover:text-white'
                 }`}
@@ -1837,6 +1841,14 @@ export default function App() {
 
               {openHeaderMenu === 'tools' && (
                 <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl bg-white dark:bg-[#141A33] text-slate-800 dark:text-slate-100 border border-indigo-100 dark:border-slate-700 shadow-2xl p-2 z-50 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => navigateFromHeader('studio')}
+                    className="w-full text-right flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[#5028E0] dark:text-indigo-200 text-xs font-bold"
+                  >
+                    <Wand2 className="w-4 h-4 text-[#5028E0] dark:text-indigo-300" />
+                    <span>توليد الصور والملفات (جديد)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => navigateFromHeader('features')}
@@ -2238,6 +2250,7 @@ export default function App() {
           {(
             [
               { id: 'home', label: 'الرئيسية' },
+              { id: 'studio', label: 'الصور والملفات' },
               { id: 'financial_literacy', label: 'الثقافة المالية' },
               { id: 'features', label: 'المميزات' },
               { id: 'docs', label: 'المواد' },
@@ -2350,6 +2363,26 @@ export default function App() {
                     setActiveTab('home');
                     window.setTimeout(() => textareaRef.current?.focus(), 60);
                   }}
+                />
+              </Suspense>
+            ) : activeTab === 'studio' ? (
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex items-center justify-center rounded-2xl bg-white dark:bg-[#11162A] border border-indigo-100 dark:border-slate-800 p-12">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#5028E0]" />
+                  </div>
+                }
+              >
+                <LazyCreativeStudioPage
+                  initialSubject={subject}
+                  onAttachAndChat={(attachment, suggestedPrompt) => {
+                    setAttachments([attachment]);
+                    setSessionFiles((prev) => [attachment, ...prev].slice(0, 12));
+                    setInputText(suggestedPrompt);
+                    setActiveTab('home');
+                    window.setTimeout(() => textareaRef.current?.focus(), 60);
+                  }}
+                  onOpenChat={() => setActiveTab('home')}
                 />
               </Suspense>
             ) : activeTab === 'ratings' || activeTab === 'feedback' ? (
@@ -2754,6 +2787,14 @@ export default function App() {
                         >
                           <Coins className="w-3.5 h-3.5 text-amber-200" />
                           <span>الثقافة المالية (2 بكالوريا)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('studio')}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-indigo-600/85 hover:bg-indigo-500 border border-indigo-300/40 text-white text-xs font-bold transition-colors whitespace-nowrap backdrop-blur-xs shadow-sm"
+                        >
+                          <Wand2 className="w-3.5 h-3.5 text-sky-200" />
+                          <span>توليد صور وملفات</span>
                         </button>
                         <button
                           type="button"
@@ -3423,6 +3464,14 @@ export default function App() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 dark:text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('studio')}
+                  className="hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors font-semibold text-[#5028E0] dark:text-indigo-300"
+                >
+                  الصور والملفات
+                </button>
+                <span aria-hidden="true">·</span>
                 <button
                   type="button"
                   onClick={() => setActiveTab('financial_literacy')}
