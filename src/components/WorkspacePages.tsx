@@ -6,6 +6,7 @@ import {
   Bell,
   BookOpen,
   Brain,
+  Calculator,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -95,6 +96,107 @@ import {
 } from './PlatformBannerStrip';
 import { SupportChatPanel } from './SupportChatPanel';
 
+interface FinancialPracticeItem {
+  id: string;
+  unitLabel: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+const FINANCIAL_PRACTICE_BANK: FinancialPracticeItem[] = [
+  {
+    id: 'fp-1',
+    unitLabel: 'الوحدة 1 · الدورة الحميدة',
+    question: 'ما الترتيب الصحيح لمراحل الحلقة الفاضلة (الدورة الحميدة) للاقتصاد؟',
+    options: [
+      'الأموال ← الاستثمار ← التوظيف ← الاستهلاك ← الإيرادات الضريبية',
+      'الاستهلاك ← الأموال ← التوظيف ← الاستثمار ← الإيرادات الضريبية',
+      'الإيرادات الضريبية ← التوظيف ← الاستثمار ← الأموال ← الاستهلاك',
+      'الاستثمار ← الاستهلاك ← الأموال ← التوظيف ← الإيرادات الضريبية',
+    ],
+    correctIndex: 0,
+    explanation: 'تبدأ الدورة بتوافر الأموال التي تُوجَّه للاستثمار فتُخلق فرص التوظيف، ما يرفع الدخول ويزيد الاستهلاك، وبالتالي تزيد الإيرادات الضريبية.',
+  },
+  {
+    id: 'fp-2',
+    unitLabel: 'الوحدة 1 · دور التمويل',
+    question: 'أيٌّ مما يلي يُعد مثالاً على «التمويل المباشر»؟',
+    options: [
+      'حصول شركة على قرض تجاري من بنك مصر',
+      'طرح شركة لأسهم أو سندات في البورصة للاكتتاب العام',
+      'إيداع مواطن لمدخراته في دفتر توفير بريدي',
+      'تمويل متناهي الصغر عبر مؤسسة وساطة مالية',
+    ],
+    correctIndex: 1,
+    explanation: 'التمويل المباشر يتم عبر أسواق المال (البورصة) مباشرةً بين وحدات الفائض ووحدات العجز عن طريق الأسهم والسندات دون وسيط مصرفي.',
+  },
+  {
+    id: 'fp-3',
+    unitLabel: 'الوحدة 1 · البنك المركزي',
+    question: 'يُطلق على البنك المركزي «بنك البنوك» لأنه:',
+    options: [
+      'يقدّم حسابات جارية وقروضاً شخصية مباشرة للأفراد',
+      'يمثل الملاذ الأخير لإقراض البنوك التجارية والرقابة عليها',
+      'يتولى تحصيل الضرائب الجمركية من المستوردين',
+      'يبيع الأسهم والسندات للشركات الناشئة في البورصة',
+    ],
+    correctIndex: 1,
+    explanation: 'البنك المركزي يحتفظ بالاحتياطيات الإلزامية للبنوك التجارية ويُقرضها كملاذ أخير عند أزمات السيولة، ولا يتعامل مع الأفراد.',
+  },
+  {
+    id: 'fp-4',
+    unitLabel: 'الوحدة 1 · الزكاة والتمويل الإسلامي',
+    question: 'مزارع حصد محصولاً زراعياً قيمته 60,000 جنيه تم ريه بالآلات والتكلفة. ما مقدار الزكاة الواجبة؟',
+    options: ['6,000 جنيه (10%)', '3,000 جنيه (5%)', '1,500 جنيه (2.5%)', '12,000 جنيه (20%)'],
+    correctIndex: 1,
+    explanation: 'الزروع المسقية بآلات وتكلفة زكاتها نصف العشر (5% = ÷ 20): 60,000 × 5% = 3,000 جنيه، بينما المسقية بالمطر دون تكلفة زكاتها 10%.',
+  },
+  {
+    id: 'fp-5',
+    unitLabel: 'الوحدة 1 · التمويل الإسلامي',
+    question: 'صيغة تمويل إسلامي يشترك فيها طرف برأس المال والطرف الآخر بالعمل والخبرة فقط، هي:',
+    options: ['المرابحة', 'المضاربة', 'المشاركة المتناقصة', 'الاستصناع'],
+    correctIndex: 1,
+    explanation: 'في المضاربة يقدّم «رب المال» رأس المال ويقدّم «المضارب» الجهد والخبرة، ويُقتسم الربح حسب الاتفاق، والخسارة المالية على رب المال ما لم يقصّر المضارب.',
+  },
+  {
+    id: 'fp-6',
+    unitLabel: 'الوحدة 2 · المالية الشخصية',
+    question: 'تُعرف «تكلفة الفرصة البديلة» بأنها:',
+    options: [
+      'مجموع الفوائد المدفوعة على القرض البنكي',
+      'قيمة أفضل بديل تم التنازل عنه عند اتخاذ قرار معين',
+      'الفرق بين التضخم السنوي وسعر الفائدة الاسمي',
+      'نسبة الادخار الموصى بها في الموازنة الشخصية',
+    ],
+    correctIndex: 1,
+    explanation: 'تكلفة الفرصة البديلة هي العائد أو المنفعة لأفضل خيار بديل ضحّينا به عند اختيار بديل آخر بموارد محدودة.',
+  },
+  {
+    id: 'fp-7',
+    unitLabel: 'الوحدة 3 · قاعدة 72',
+    question: 'إذا استثمرت مبلغاً بمعدل فائدة مركبة 8% سنوياً، فكم سنة تقريباً يحتاج ليتضاعف وفق قاعدة 72؟',
+    options: ['6 سنوات', '8 سنوات', '9 سنوات', '12 سنة'],
+    correctIndex: 2,
+    explanation: 'بتطبيق قاعدة 72: سنوات التضاعف ≈ 72 ÷ معدل الفائدة السنوي = 72 ÷ 8 = 9 سنوات تقريباً.',
+  },
+  {
+    id: 'fp-8',
+    unitLabel: 'الوحدة 5 · البورصة المصرية',
+    question: 'أيٌّ مما يلي يميّز «السهم» عن «السند» في البورصة؟',
+    options: [
+      'السهم يمثل حصة ملكية وعائده متغير حسب الأرباح',
+      'السند يمنح صاحبه حق التصويت في الجمعية العمومية',
+      'السهم يمثل قرضاً بفائدة ثابتة واجبة السداد دورياً',
+      'السند يخلو تماماً من أي مخاطر سعرية أو ائتمانية',
+    ],
+    correctIndex: 0,
+    explanation: 'السهم صك ملكية في الشركة وعائده متغير مع الأرباح، بينما السند صك دين يمنح عائداً ثابتاً غالباً وله أولوية عند التصفية.',
+  },
+];
+
 export function FinancialLiteracyFullPage({
   onSolveQuestion,
   onUploadQuestionImage,
@@ -105,6 +207,38 @@ export function FinancialLiteracyFullPage({
   onOpenChatWithSubject: () => void;
 }) {
   const [quickQuestion, setQuickQuestion] = useState('');
+  const [selectedUnitForGen, setSelectedUnitForGen] = useState<string>('جميع الوحدات (1 إلى 6)');
+  const [selectedFormatForGen, setSelectedFormatForGen] = useState<
+    'mcq' | 'tf' | 'calc' | 'mixed'
+  >('mcq');
+
+  const [quizIndex, setQuizIndex] = useState(0);
+  const [quizPicked, setQuizPicked] = useState<number | null>(null);
+  const [quizScore, setQuizScore] = useState({ correct: 0, answered: 0 });
+
+  const [calcTab, setCalcTab] = useState<'zakat' | 'interest' | 'budget'>('zakat');
+  const [zakatKind, setZakatKind] = useState<'money' | 'rain' | 'machine'>('money');
+  const [zakatAmountInput, setZakatAmountInput] = useState('200000');
+  const [principalInput, setPrincipalInput] = useState('10000');
+  const [rateInput, setRateInput] = useState('12');
+  const [yearsInput, setYearsInput] = useState('3');
+  const [incomeInput, setIncomeInput] = useState('6000');
+
+  const currentQuiz = FINANCIAL_PRACTICE_BANK[quizIndex] || FINANCIAL_PRACTICE_BANK[0];
+  const zakatAmount = Math.max(0, Number(zakatAmountInput) || 0);
+  const zakatRate = zakatKind === 'money' ? 0.025 : zakatKind === 'rain' ? 0.1 : 0.05;
+  const zakatDue = zakatAmount * zakatRate;
+
+  const principal = Math.max(0, Number(principalInput) || 0);
+  const ratePct = Math.max(0.1, Number(rateInput) || 0);
+  const years = Math.max(0, Number(yearsInput) || 0);
+  const simpleInterest = principal * (ratePct / 100) * years;
+  const simpleTotal = principal + simpleInterest;
+  const compoundTotal = principal * Math.pow(1 + ratePct / 100, years);
+  const compoundInterest = compoundTotal - principal;
+  const rule72Years = 72 / ratePct;
+
+  const monthlyIncome = Math.max(0, Number(incomeInput) || 0);
 
   const units = [
     {
@@ -151,8 +285,22 @@ export function FinancialLiteracyFullPage({
     },
   ];
 
+  const handleGenerateQuestions = () => {
+    const formatInstruction =
+      selectedFormatForGen === 'mcq'
+        ? 'أنشئ 5 أسئلة اختيار من متعدد (4 خيارات لكل سؤال) بمستوى امتحانات البكالوريا المصرية'
+        : selectedFormatForGen === 'tf'
+          ? 'أنشئ 5 عبارات (صح أم خطأ مع تصويب الخطأ) مركّزة على الفخاخ الشائعة'
+          : selectedFormatForGen === 'calc'
+            ? 'أنشئ 3 مسائل حسابية تطبيقية متدرجة الصعوبة (الزكاة / الفائدة البسيطة والمركبة / قاعدة 72 / الموازنة)'
+            : 'أنشئ اختباراً متكاملاً من 6 أسئلة (3 اختر من متعدد + 2 صح أم خطأ + 1 مسألة حسابية تطبيقية) مع توزيع الدرجات من 10';
+    onSolveQuestion(
+      `في مادة الثقافة المالية (الصف الثاني الثانوي — نظام البكالوريا المصرية)، نطاق: (${selectedUnitForGen}): ${formatInstruction}. اعرض الأسئلة أولاً بوضوح تام، ثم ضع نموذج الإجابة الرسمي والتعليل في نهاية الرد بعد فاصل واضح.`
+    );
+  };
+
   return (
-    <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 space-y-5">
+    <div className="flex-1 overflow-y-auto bg-white dark:bg-[#11162A] rounded-2xl border border-indigo-100 dark:border-slate-800 p-4 sm:p-6 space-y-6">
       {/* Dedicated Egyptian Baccalaureate Financial Literacy Hero */}
       <div className="rounded-2xl bg-gradient-to-l from-[#064E3B] via-[#047857] to-[#0F766E] text-white p-5 sm:p-7 shadow-md space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -161,11 +309,11 @@ export function FinancialLiteracyFullPage({
               <Coins className="w-4 h-4 text-amber-300" />
               <span>المنهج المصري المعتمد · الصف الثاني الثانوي (نظام البكالوريا)</span>
             </div>
-            <h1 className="text-xl sm:text-3xl font-extrabold leading-snug">
-              بوابة الثقافة المالية — حلّ الأسئلة والصور بدقة 100%
+            <h1 className="text-xl sm:text-3xl font-extrabold leading-snug text-balance">
+              بوابة الثقافة المالية — حلّ الأسئلة والصور والتدريب الذكي
             </h1>
             <p className="text-xs sm:text-sm text-emerald-50/95 leading-relaxed">
-              صوّر أو ارفع لقطة شاشة لأي سؤال من التقييمات الأسبوعية أو المنصات أو الكتاب المدرسي (اختر، صح أم خطأ، رتب، أو مسائل الزكاة والفائدة والموازنة)، وسيقرأه النظام ويحل جميع الأسئلة بالصورة صح دون أخطاء.
+              صوّر أو ارفع لقطة شاشة لأي سؤال من التقييمات الأسبوعية أو المنصات أو الكتاب المدرسي، أو تدرّب مباشرة على بنك الأسئلة وحاسبة المنهج بدقة 100%.
             </p>
           </div>
 
@@ -207,7 +355,7 @@ export function FinancialLiteracyFullPage({
             type="text"
             value={quickQuestion}
             onChange={(e) => setQuickQuestion(e.target.value)}
-            placeholder="أو اكتب / الصق نص سؤال الثقافة المالية هنا للحصول على الحل المعتمد فوراً..."
+            placeholder="أو اكتب / الصق نص سؤال الثقافة المالية هنا للحصول على الحل المعتمد والتعليل فوراً..."
             className="flex-1 min-w-0 px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 bg-transparent focus:outline-none"
           />
           <button
@@ -218,6 +366,374 @@ export function FinancialLiteracyFullPage({
             <span>حل السؤال بدقة 100%</span>
           </button>
         </form>
+      </div>
+
+      {/* Smart Exam Question Generator + Interactive Self-Test Practice Bank */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {/* Left/First Column: Instant Interactive Question Bank */}
+        <section className="lg:col-span-7 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/50 bg-[#F7FCFA] dark:bg-slate-900/70 p-4 sm:p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-emerald-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <GraduationCap className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                  بنك الأسئلة السريع التفاعلي
+                </h2>
+              </div>
+              <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                <span>
+                  سؤال {quizIndex + 1} / {FINANCIAL_PRACTICE_BANK.length}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                  النتيجة: {quizScore.correct}/{quizScore.answered}
+                </span>
+              </div>
+            </div>
+
+            <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+              {currentQuiz.unitLabel}
+            </div>
+            <p className="text-sm font-bold text-slate-900 dark:text-white leading-relaxed">
+              {currentQuiz.question}
+            </p>
+
+            <div className="space-y-2">
+              {currentQuiz.options.map((opt, idx) => {
+                const isPicked = quizPicked === idx;
+                const isCorrect = idx === currentQuiz.correctIndex;
+                const showResult = quizPicked !== null;
+                let cls =
+                  'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-emerald-500 text-slate-800 dark:text-slate-100';
+                if (showResult && isCorrect) {
+                  cls =
+                    'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-900 dark:text-emerald-100 font-bold';
+                } else if (showResult && isPicked && !isCorrect) {
+                  cls =
+                    'bg-rose-50 dark:bg-rose-950/50 border-rose-400 text-rose-800 dark:text-rose-200';
+                }
+
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    disabled={showResult}
+                    onClick={() => {
+                      setQuizPicked(idx);
+                      setQuizScore((prev) => ({
+                        correct: prev.correct + (idx === currentQuiz.correctIndex ? 1 : 0),
+                        answered: prev.answered + 1,
+                      }));
+                    }}
+                    className={`w-full text-right px-3.5 py-2.5 rounded-xl border text-xs sm:text-[13px] transition-colors flex items-center justify-between gap-2 ${cls}`}
+                  >
+                    <span>{opt}</span>
+                    {showResult && isCorrect && (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    )}
+                    {showResult && isPicked && !isCorrect && (
+                      <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {quizPicked !== null && (
+              <div className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-emerald-200 dark:border-emerald-800/60 text-xs text-slate-700 dark:text-slate-200 leading-relaxed space-y-1.5">
+                <div className="font-extrabold text-emerald-700 dark:text-emerald-300">
+                  {quizPicked === currentQuiz.correctIndex ? 'إجابة صحيحة!' : 'التعليل المعتمد:'}
+                </div>
+                <p>{currentQuiz.explanation}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-100 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() =>
+                onSolveQuestion(
+                  `اشرح هذا السؤال في الثقافة المالية بالتفصيل واستبعد الخيارات الخاطئة، ثم أعطني سؤالاً مشابهاً للتدريب:\n${currentQuiz.question}\nالخيارات: ${currentQuiz.options.join(' | ')}`
+                )
+              }
+              className="text-xs font-bold text-[#5028E0] dark:text-indigo-300 hover:underline inline-flex items-center gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>اشرح بتوسع مع تمرين إضافي</span>
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuizPicked(null);
+                  setQuizIndex(
+                    (prev) =>
+                      (prev - 1 + FINANCIAL_PRACTICE_BANK.length) %
+                      FINANCIAL_PRACTICE_BANK.length
+                  );
+                }}
+                className="px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500"
+              >
+                السابق
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuizPicked(null);
+                  setQuizIndex((prev) => (prev + 1) % FINANCIAL_PRACTICE_BANK.length);
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-[#047857] hover:bg-[#065F46] text-white text-xs font-bold transition-colors"
+              >
+                السؤال التالي
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Right/Second Column: AI Exam Question Generator + Interactive Formulas Calculator */}
+        <section className="lg:col-span-5 flex flex-col gap-4">
+          {/* Exam Question Generator */}
+          <div className="rounded-2xl border border-indigo-200/80 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-500" />
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                مولّد الأسئلة الامتحانية بالذكاء الاصطناعي
+              </h2>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  اختر الوحدة أو النطاق
+                </label>
+                <select
+                  value={selectedUnitForGen}
+                  onChange={(e) => setSelectedUnitForGen(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-semibold focus:outline-none"
+                >
+                  <option value="جميع الوحدات (1 إلى 6)">جميع الوحدات (اختبار شامل)</option>
+                  <option value="الوحدة 1: النقود والمقايضة والبنك المركزي">
+                    الوحدة 1: النقود والمقايضة والبنك المركزي
+                  </option>
+                  <option value="الوحدة 1: التمويل المباشر وغير المباشر والدورة الحميدة">
+                    الوحدة 1: التمويل والدورة الحميدة
+                  </option>
+                  <option value="الوحدة 1: الزكاة والتمويل الإسلامي">
+                    الوحدة 1: الزكاة والتمويل الإسلامي
+                  </option>
+                  <option value="الوحدتان 2 و 3: الموازنة والفائدة وقاعدة 72">
+                    الوحدتان 2 و 3: الموازنة والفائدة وقاعدة 72
+                  </option>
+                  <option value="الوحدات 4 و 5 و 6: البورصة وريادة الأعمال والتكنولوجيا المالية">
+                    الوحدات 4 و 5 و 6: البورصة وريادة الأعمال
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <span className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  نوع الأسئلة
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { id: 'mcq' as const, label: 'اختر من متعدد (5)' },
+                    { id: 'tf' as const, label: 'صح أم خطأ (5)' },
+                    { id: 'calc' as const, label: 'مسائل حسابية (3)' },
+                    { id: 'mixed' as const, label: 'امتحان شامل (10 د)' },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedFormatForGen(item.id)}
+                      className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold transition-colors ${
+                        selectedFormatForGen === item.id
+                          ? 'bg-[#5028E0] border-[#5028E0] text-white'
+                          : 'bg-white dark:bg-slate-950 border-indigo-100 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-[#5028E0]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleGenerateQuestions}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-[#5028E0] to-[#6B46F6] hover:brightness-110 text-white text-xs font-bold transition-all"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>ولّد الأسئلة الآن مع نموذج الإجابة</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Interactive Financial Calculator */}
+          <div className="flex-1 rounded-2xl border border-indigo-200/80 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Calculator className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  حاسبة قوانين المنهج الفورية
+                </h2>
+              </div>
+              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-[11px]">
+                {[
+                  { id: 'zakat' as const, label: 'الزكاة' },
+                  { id: 'interest' as const, label: 'الفائدة و72' },
+                  { id: 'budget' as const, label: 'الموازنة' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setCalcTab(t.id)}
+                    className={`px-2 py-1 rounded-md font-bold transition-colors ${
+                      calcTab === t.id
+                        ? 'bg-white dark:bg-slate-950 text-emerald-700 dark:text-emerald-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {calcTab === 'zakat' ? (
+              <div className="space-y-2.5 text-xs">
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'money' as const, label: 'نقود/تجارة 2.5%' },
+                    { id: 'rain' as const, label: 'زروع بمطر 10%' },
+                    { id: 'machine' as const, label: 'زروع بآلة 5%' },
+                  ].map((k) => (
+                    <button
+                      key={k.id}
+                      type="button"
+                      onClick={() => setZakatKind(k.id)}
+                      className={`px-2 py-1.5 rounded-lg border font-semibold transition-colors ${
+                        zakatKind === k.id
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {k.label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  value={zakatAmountInput}
+                  onChange={(e) => setZakatAmountInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none"
+                  placeholder="أدخل المبلغ بالجنيه"
+                />
+                <div className="p-3 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between">
+                  <span className="text-slate-700 dark:text-slate-200 font-semibold">
+                    الزكاة الواجبة ({zakatRate * 100}%):
+                  </span>
+                  <span className="text-base font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                    {zakatDue.toLocaleString('ar-EG', { maximumFractionDigits: 2 })} جنيه
+                  </span>
+                </div>
+              </div>
+            ) : calcTab === 'interest' ? (
+              <div className="space-y-2 text-xs">
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">المبلغ (P)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={principalInput}
+                      onChange={(e) => setPrincipalInput(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">الفائدة % (r)</span>
+                    <input
+                      type="number"
+                      min={0.1}
+                      step="0.5"
+                      value={rateInput}
+                      onChange={(e) => setRateInput(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">السنوات (t)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={yearsInput}
+                      onChange={(e) => setYearsInput(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 tabular-nums"
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-cols-3 gap-2 tabular-nums">
+                  <div className="p-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <div className="text-[10px] text-slate-500">جملة البسيطة</div>
+                    <div className="font-extrabold text-slate-900 dark:text-white">
+                      {simpleTotal.toLocaleString('ar-EG', { maximumFractionDigits: 1 })}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <div className="text-[10px] text-slate-500">جملة المركبة</div>
+                    <div className="font-extrabold text-emerald-700 dark:text-emerald-300">
+                      {compoundTotal.toLocaleString('ar-EG', { maximumFractionDigits: 1 })}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <div className="text-[10px] text-slate-500">تضاعف (72)</div>
+                    <div className="font-extrabold text-[#5028E0] dark:text-indigo-300">
+                      {rule72Years.toLocaleString('ar-EG', { maximumFractionDigits: 1 })} س
+                    </div>
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  الربح البسيط: {simpleInterest.toLocaleString('ar-EG', { maximumFractionDigits: 1 })} ج · الربح المركب:{' '}
+                  {compoundInterest.toLocaleString('ar-EG', { maximumFractionDigits: 1 })} ج
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5 text-xs">
+                <input
+                  type="number"
+                  min={0}
+                  value={incomeInput}
+                  onChange={(e) => setIncomeInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 tabular-nums text-slate-900 dark:text-white focus:outline-none"
+                  placeholder="أدخل الدخل الشهري بالجنيه"
+                />
+                <div className="grid grid-cols-3 gap-2 tabular-nums">
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <div className="text-[10px] text-slate-500">50% احتياجات</div>
+                    <div className="font-extrabold text-slate-900 dark:text-white">
+                      {(monthlyIncome * 0.5).toLocaleString('ar-EG')} ج
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <div className="text-[10px] text-slate-500">30% رغبات</div>
+                    <div className="font-extrabold text-amber-700 dark:text-amber-300">
+                      {(monthlyIncome * 0.3).toLocaleString('ar-EG')} ج
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <div className="text-[10px] text-slate-500">20% ادخار</div>
+                    <div className="font-extrabold text-emerald-700 dark:text-emerald-300">
+                      {(monthlyIncome * 0.2).toLocaleString('ar-EG')} ج
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
       </div>
 
       {/* All 6 Official Egyptian Curriculum Units */}
@@ -774,10 +1290,8 @@ export function SupportFullPage({
                 <span>متوسط الرد أقل من دقيقة</span>
               </div>
               <div className="py-2.5 flex items-center gap-3 text-slate-700 dark:text-slate-200 font-semibold">
-                <span className="w-4 h-4 flex items-center justify-center shrink-0">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                </span>
-                <span>متوفر 24/7</span>
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>متاح طوال اليوم 24/7</span>
               </div>
               <div className="py-2.5 flex items-center gap-3 text-slate-700 dark:text-slate-200 font-semibold">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />

@@ -282,6 +282,7 @@ const SUBJECT_OPTIONS: { id: BaccalaureateSubject; label: string; samplePrompt: 
 
 const QUICK_START_CARDS: {
   id: string;
+  category: 'financial' | 'stem' | 'humanities';
   subject: BaccalaureateSubject;
   badge: string;
   title: string;
@@ -293,7 +294,38 @@ const QUICK_START_CARDS: {
   badgeCls: string;
 }[] = [
   {
+    id: 'qs-financial-literacy',
+    category: 'financial',
+    subject: 'financial_literacy',
+    badge: 'الثقافة المالية · 2 بكالوريا',
+    title: 'النقود والدورة الحميدة والزكاة (منهج مصر)',
+    preview: 'رتّب الدورة الحميدة للتمويل وفرّق بين التمويل المباشر وغير المباشر واحسب مقادير الزكاة بدقة.',
+    prompt:
+      'رتّب مراحل الحلقة الفاضلة (الدورة الحميدة) في الاقتصاد، وفرّق بين التمويل المباشر وغير المباشر، ثم احسب الزكاة المستحقة على 200,000 جنيه بلغت النصاب وحال عليها الحول.',
+    icon: Coins,
+    cardCls:
+      'border-teal-200/80 dark:border-teal-900/50 bg-gradient-to-br from-teal-50/75 via-white to-white dark:from-teal-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-teal-400',
+    iconBoxCls: 'bg-teal-100 dark:bg-teal-950/80 text-teal-700 dark:text-teal-300',
+    badgeCls: 'text-teal-700 dark:text-teal-300',
+  },
+  {
+    id: 'qs-financial-exam',
+    category: 'financial',
+    subject: 'financial_literacy',
+    badge: 'الثقافة المالية · اختبار تفاعلي',
+    title: '5 أسئلة امتحانية (قاعدة 72 والبورصة والزكاة)',
+    preview: 'تدرّب على 5 أسئلة اختر من متعدد ومسألة فائدة مركبة وفق المنهج المصري مع نموذج الإجابة.',
+    prompt:
+      'في مادة الثقافة المالية (الصف الثاني الثانوي — نظام البكالوريا المصرية): أعطني 5 أسئلة امتحانية متنوعة (اختر من متعدد وصح أم خطأ ومسألة حسابية على قاعدة 72 وزكاة الزروع)، وضع نموذج الإجابة والتعليل في نهاية الرد.',
+    icon: GraduationCap,
+    cardCls:
+      'border-emerald-200/80 dark:border-emerald-900/50 bg-gradient-to-br from-emerald-50/75 via-white to-white dark:from-emerald-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-emerald-400',
+    iconBoxCls: 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300',
+    badgeCls: 'text-emerald-700 dark:text-emerald-300',
+  },
+  {
     id: 'qs-physics',
+    category: 'stem',
     subject: 'physics',
     badge: 'الفيزياء',
     title: 'مسألة ميكانيك بالخطوات',
@@ -308,6 +340,7 @@ const QUICK_START_CARDS: {
   },
   {
     id: 'qs-math',
+    category: 'stem',
     subject: 'math',
     badge: 'الرياضيات',
     title: 'تحليل دالة أسية والنهايات',
@@ -322,9 +355,10 @@ const QUICK_START_CARDS: {
   },
   {
     id: 'qs-arabic',
+    category: 'humanities',
     subject: 'arabic',
     badge: 'اللغة العربية',
-    title: 'إعراب مفصل وبلاغة',
+    title: 'إعراب مفصل وبلاغة وعروض',
     preview: 'أعرب الجملة: (العلمُ نورٌ يهدي الطالبَ إلى النجاحِ) بالتشكيل وتحديد البيان.',
     prompt:
       'أعرب الجملة التالية إعراباً تفصيلياً مع التشكيل والبيان: (العلمُ نورٌ يهدي الطالبَ إلى النجاحِ).',
@@ -336,6 +370,7 @@ const QUICK_START_CARDS: {
   },
   {
     id: 'qs-history',
+    category: 'humanities',
     subject: 'history',
     badge: 'التاريخ',
     title: 'ترتيب الأحداث الزمني بدقة',
@@ -350,6 +385,7 @@ const QUICK_START_CARDS: {
   },
   {
     id: 'qs-languages',
+    category: 'humanities',
     subject: 'languages',
     badge: 'الإنجليزية',
     title: 'قواعد الأزمنة مع أمثلة مترجمة',
@@ -361,20 +397,6 @@ const QUICK_START_CARDS: {
       'border-violet-200/80 dark:border-violet-900/50 bg-gradient-to-br from-violet-50/70 via-white to-white dark:from-violet-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-violet-400',
     iconBoxCls: 'bg-violet-100 dark:bg-violet-950/80 text-violet-700 dark:text-violet-300',
     badgeCls: 'text-violet-700 dark:text-violet-300',
-  },
-  {
-    id: 'qs-financial-literacy',
-    subject: 'financial_literacy',
-    badge: 'الثقافة المالية · 2 بكالوريا',
-    title: 'النقود والتمويل والزكاة (منهج مصر)',
-    preview: 'رتّب الدورة الحميدة للتمويل وفرّق بين التمويل المباشر وغير المباشر واحسب مقادير الزكاة بدقة.',
-    prompt:
-      'رتّب مراحل الحلقة الفاضلة (الدورة الحميدة) في الاقتصاد، وفرّق بين التمويل المباشر وغير المباشر، ثم احسب الزكاة المستحقة على 200,000 جنيه بلغت النصاب وحال عليها الحول.',
-    icon: Coins,
-    cardCls:
-      'border-teal-200/80 dark:border-teal-900/50 bg-gradient-to-br from-teal-50/70 via-white to-white dark:from-teal-950/25 dark:via-slate-900/80 dark:to-slate-900/80 hover:border-teal-400',
-    iconBoxCls: 'bg-teal-100 dark:bg-teal-950/80 text-teal-700 dark:text-teal-300',
-    badgeCls: 'text-teal-700 dark:text-teal-300',
   },
 ];
 
@@ -606,7 +628,17 @@ export default function App() {
   const [deepThinking, setDeepThinking] = useState(false);
 
   const [heroPrompt, setHeroPrompt] = useState('');
-  const [inputText, setInputText] = useState('');
+  const [inputText, setInputText] = useState(() => {
+    try {
+      return localStorage.getItem('moeen_draft_input_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [quickFilter, setQuickFilter] = useState<'all' | 'financial' | 'stem' | 'humanities'>('all');
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
   const [attachments, setAttachments] = useState<LocalAttachment[]>([]);
   const [sessionFiles, setSessionFiles] = useState<LocalAttachment[]>([]);
   const [isSending, setIsSending] = useState(false);
@@ -702,6 +734,37 @@ export default function App() {
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
   }, [inputText]);
+
+  useEffect(() => {
+    try {
+      if (inputText) {
+        localStorage.setItem('moeen_draft_input_v1', inputText.slice(0, 4000));
+      } else {
+        localStorage.removeItem('moeen_draft_input_v1');
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }, [inputText]);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    const keepWarmTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void fetch('/api/health', { cache: 'no-store' }).catch(() => {});
+      }
+    }, 4 * 60 * 1000);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.clearInterval(keepWarmTimer);
+    };
+  }, []);
 
   useEffect(() => {
     if (!focusRunning) return;
@@ -909,7 +972,14 @@ export default function App() {
     setIsSending(false);
     setActiveConversationId(null);
     setMessages([]);
-    setAttachments([]);
+    setAttachments((prev) => {
+      prev.forEach((item) => {
+        if (item.previewUrl?.startsWith('blob:')) {
+          URL.revokeObjectURL(item.previewUrl);
+        }
+      });
+      return [];
+    });
     setInputText('');
     setHeroPrompt('');
     setErrorBanner(null);
@@ -1208,26 +1278,37 @@ export default function App() {
             })
           : Promise.resolve(convId);
 
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          messages: historySnapshot,
-          currentMessage: textToSend,
-          attachments: currentAttachments.map((a) => ({
-            name: a.name,
-            mimeType: a.mimeType,
-            data: a.data,
-          })),
-          mode,
-          subject,
-          answerStyle,
-          model: activeModelLabel,
-          useSearch,
-          deepThinking,
-        }),
-      });
+      const openChatStream = async (attempt = 0): Promise<Response> => {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            messages: historySnapshot,
+            currentMessage: textToSend,
+            attachments: currentAttachments.map((a) => ({
+              name: a.name,
+              mimeType: a.mimeType,
+              data: a.data,
+            })),
+            mode,
+            subject,
+            answerStyle,
+            model: activeModelLabel,
+            useSearch,
+            deepThinking,
+          }),
+        });
+
+        const isTransientHttp = res.status === 502 || res.status === 503 || res.status === 504;
+        if (isTransientHttp && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 450));
+          return openChatStream(1);
+        }
+        return res;
+      };
+
+      const res = await openChatStream(0);
 
       if (!res.ok && !res.headers.get('content-type')?.includes('text/event-stream')) {
         if (res.status === 413) {
@@ -1350,18 +1431,22 @@ export default function App() {
         });
       }
 
-      convId = await cloudPrepPromise;
-      if (cloudPrepError) {
-        console.error('Background cloud save warning:', cloudPrepError);
-      }
-      if (user && convId) {
-        await saveMessageDoc(convId, user.uid, finishedAssistant);
-        await updateConversationDoc(convId, {
-          mode,
-          model: usedModel,
-          messageCount: baseMessages.length + (appendUserMessage ? 2 : 1),
-          lastMessagePreview: finishedAssistant.content.slice(0, 200),
-        });
+      try {
+        convId = await cloudPrepPromise;
+        if (cloudPrepError) {
+          console.error('Background cloud save warning:', cloudPrepError);
+        }
+        if (user && convId) {
+          await saveMessageDoc(convId, user.uid, finishedAssistant);
+          await updateConversationDoc(convId, {
+            mode,
+            model: usedModel,
+            messageCount: baseMessages.length + (appendUserMessage ? 2 : 1),
+            lastMessagePreview: finishedAssistant.content.slice(0, 200),
+          });
+        }
+      } catch (cloudSaveErr) {
+        console.warn('Non-blocking Firestore save warning:', cloudSaveErr);
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -1374,14 +1459,21 @@ export default function App() {
           )
         );
       } else {
-        const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء الاتصال بالذكاء الاصطناعي.';
-        setErrorBanner(msg);
+        const rawMsg = err instanceof Error ? err.message : 'حدث خطأ أثناء الاتصال بالذكاء الاصطناعي.';
+        const friendlyMsg =
+          !navigator.onLine || rawMsg === 'Failed to fetch' || rawMsg.includes('NetworkError')
+            ? 'تعذر الاتصال بالشبكة مؤقتاً. تأكد من اتصالك بالإنترنت ثم اضغط زر إعادة المحاولة.'
+            : rawMsg;
+        setErrorBanner(friendlyMsg);
+        const hasUsefulPartial = accumulated.trim().length >= 80;
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMsgId
               ? {
                   ...m,
-                  content: `تعذر إتمام الطلب: ${msg}`,
+                  content: hasUsefulPartial
+                    ? `${accumulated}\n\n---\n> ⚠️ *ملاحظة: انقطع الاتصال قبل إتمام الأسطر الأخيرة (${friendlyMsg}). اضغط زر «إعادة المحاولة» بالأسفل لإكمال الإجابة.*`
+                    : `تعذر إتمام الطلب: ${friendlyMsg}`,
                   isStreaming: false,
                 }
               : m
@@ -2199,6 +2291,14 @@ export default function App() {
 
         <div className="flex-1 flex min-w-0 min-h-0 p-2 sm:p-3.5 gap-3">
           <main className="flex-1 flex flex-col min-w-0 min-h-0 gap-3">
+            {!isOnline && (
+              <div
+                role="status"
+                className="shrink-0 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 px-4 py-2 text-xs font-semibold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2"
+              >
+                <span>انقطع الاتصال بالإنترنت حالياً — ستستأنف المنصة العمل تلقائياً فور عودة الشبكة.</span>
+              </div>
+            )}
             {activeTab !== 'admin' && visiblePlatformBanners.length > 0 && (
               <PlatformAnnouncementBannerStrip
                 banners={visiblePlatformBanners}
@@ -2594,7 +2694,7 @@ export default function App() {
                       className="absolute inset-0 w-full h-full object-cover object-left opacity-30 sm:opacity-75 md:opacity-90 pointer-events-none select-none"
                     />
                     <div
-                      className="absolute inset-0 bg-gradient-to-l from-[#120A3A]/95 via-[#1F1461]/85 to-[#1B2270]/30 pointer-events-none"
+                      className="absolute inset-0 bg-gradient-to-l from-[#120A3A]/95 via-[#1F1461]/88 to-[#1B2270]/40 pointer-events-none"
                       aria-hidden="true"
                     />
 
@@ -3017,24 +3117,51 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Redesigned Quick Start Cards */}
-                        <div className="space-y-2.5">
+                        {/* Redesigned Quick Start Cards with Interactive Category Filter */}
+                        <div className="space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 px-1">
                             <span className="font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                               <Lightbulb className="w-4 h-4 text-amber-500" />
-                              <span>جرّب سؤالاً فورياً أو ابدأ الآن</span>
+                              <span>جرّب سؤالاً فورياً أو تدرّب بالامتحانات</span>
                             </span>
-                            {!user && (
-                              <span className="text-[#5028E0] dark:text-indigo-300 font-semibold">
-                                {isGuestLimitReached
-                                  ? 'سجّل الدخول للمتابعة مجاناً'
-                                  : 'الرسالة الأولى متاحة بدون تسجيل'}
-                              </span>
-                            )}
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="flex items-center gap-1 p-1 rounded-xl bg-indigo-50/80 dark:bg-slate-900 border border-indigo-100 dark:border-slate-800">
+                                {[
+                                  { id: 'all' as const, label: 'الكل' },
+                                  { id: 'financial' as const, label: 'الثقافة المالية' },
+                                  { id: 'stem' as const, label: 'علمي' },
+                                  { id: 'humanities' as const, label: 'أدبي ولغات' },
+                                ].map((f) => (
+                                  <button
+                                    key={f.id}
+                                    type="button"
+                                    onClick={() => setQuickFilter(f.id)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap ${
+                                      quickFilter === f.id
+                                        ? 'bg-white dark:bg-slate-800 text-[#5028E0] dark:text-indigo-300 shadow-2xs'
+                                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                    }`}
+                                  >
+                                    {f.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {!user && (
+                                <span className="text-[#5028E0] dark:text-indigo-300 font-semibold whitespace-nowrap">
+                                  {isGuestLimitReached
+                                    ? 'سجّل الدخول للمتابعة مجاناً'
+                                    : 'الرسالة الأولى متاحة بدون تسجيل'}
+                                </span>
+                              )}
+                            </div>
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
-                            {QUICK_START_CARDS.map((card) => {
+                            {QUICK_START_CARDS.filter(
+                              (card) => quickFilter === 'all' || card.category === quickFilter
+                            ).map((card) => {
                               const CardIcon = card.icon;
                               return (
                                 <button
@@ -3188,7 +3315,15 @@ export default function App() {
                               </div>
                               <button
                                 type="button"
-                                onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                                onClick={() =>
+                                  setAttachments((prev) => {
+                                    const target = prev.find((a) => a.id === att.id);
+                                    if (target?.previewUrl?.startsWith('blob:')) {
+                                      URL.revokeObjectURL(target.previewUrl);
+                                    }
+                                    return prev.filter((a) => a.id !== att.id);
+                                  })
+                                }
                                 className="p-0.5 text-slate-400 hover:text-rose-600"
                                 aria-label={`إزالة ${att.name}`}
                               >

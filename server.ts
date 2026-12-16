@@ -11,7 +11,14 @@ const PORT = Number(process.env.PORT) || 3000;
 app.use(express.json({ limit: '80mb' }));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true });
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.json({
+    ok: true,
+    status: 'operational',
+    uptimeSec: Math.floor(process.uptime()),
+    aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    timestamp: Date.now(),
+  });
 });
 
 app.get('/api/avatar', async (req, res) => {
@@ -44,7 +51,35 @@ app.post('/api/tts', async (req, res) => {
   res.status(result.status).json(result.payload);
 });
 
+app.use(
+  (
+    err: unknown,
+    _req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ) => {
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'صيغة الطلب غير صالحة.' });
+      return;
+    }
+    next(err);
+  }
+);
+
+let serverGuardsInstalled = false;
+function installServerGuards() {
+  if (serverGuardsInstalled) return;
+  serverGuardsInstalled = true;
+  process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled Rejection caught (24/7 guard):', reason);
+  });
+  process.on('uncaughtException', (err) => {
+    console.error('Uncaught Exception caught (24/7 guard):', err);
+  });
+}
+
 async function startServer() {
+  installServerGuards();
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -60,9 +95,11 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
   });
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
 }
 
 startServer();

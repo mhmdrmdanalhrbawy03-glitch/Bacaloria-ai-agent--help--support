@@ -664,6 +664,14 @@ function MessageBubbleBase({
             </button>
             <button
               type="button"
+              onClick={() => onQuickFollowUp('أنشئ 3 أسئلة امتحانية متدرجة (اختر من متعدد ومسألة تطبيقية) على هذا الموضوع مع وضع نموذج الإجابة والتعليل في نهاية الرد.')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800/90 border border-indigo-100 dark:border-slate-700 hover:border-[#5028E0] text-slate-700 dark:text-slate-300 hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors whitespace-nowrap"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>أسئلة امتحانية</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onQuickFollowUp('لخّص هذه الإجابة في نقاط مركزة للمراجعة السريعة.')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800/90 border border-indigo-100 dark:border-slate-700 hover:border-[#5028E0] text-slate-700 dark:text-slate-300 hover:text-[#5028E0] dark:hover:text-indigo-300 transition-colors whitespace-nowrap"
             >

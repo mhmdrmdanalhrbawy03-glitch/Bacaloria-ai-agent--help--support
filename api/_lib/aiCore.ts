@@ -10,11 +10,22 @@ if (!fs.existsSync(MEDIA_DIR)) {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
 }
 
-export function getAiClient() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+function resolveApiKeyPool(): string[] {
+  const rawPrimary = process.env.GEMINI_API_KEY || '';
+  const rawBackup = process.env.GEMINI_API_KEY_BACKUP || '';
+  const combined = `${rawPrimary},${rawBackup}`
+    .split(/[\s,;]+/)
+    .map((k) => k.trim())
+    .filter(Boolean);
+  return Array.from(new Set(combined));
+}
+
+export function getAiClient(keyIndex = 0) {
+  const pool = resolveApiKeyPool();
+  if (pool.length === 0) {
     throw new Error('MISSING_API_KEY');
   }
+  const apiKey = pool[keyIndex % pool.length];
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
@@ -25,11 +36,12 @@ export function getAiClient() {
   });
 }
 
-export function getTtsClient() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+export function getTtsClient(keyIndex = 0) {
+  const pool = resolveApiKeyPool();
+  if (pool.length === 0) {
     throw new Error('MISSING_API_KEY');
   }
+  const apiKey = pool[keyIndex % pool.length];
   return new GoogleGenAI({
     apiKey,
     apiVersion: 'v1beta',
@@ -146,10 +158,35 @@ const ALLOWED_TEXT_MIMES = new Set([
 
 const ALLOWED_CHAT_MODELS = new Set([
   'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.7-flash',
   'gemini-4-hydrogen',
   'gemini-4-neon',
   'gemini-4-carbon',
 ]);
+
+// Soft circuit-breaker per warm instance to immediately route around 503/429 spikes
+const modelCooldownUntil = new Map<string, number>();
+
+function isModelInCooldown(modelName: string): boolean {
+  const until = modelCooldownUntil.get(modelName) ?? 0;
+  if (until <= Date.now()) {
+    modelCooldownUntil.delete(modelName);
+    return false;
+  }
+  return true;
+}
+
+function markModelDegraded(modelName: string, errText: string): void {
+  const isQuota = errText.includes('429') || errText.includes('RESOURCE_EXHAUSTED') || errText.includes('quota');
+  const cooldownMs = isQuota ? 120_000 : 90_000;
+  modelCooldownUntil.set(modelName, Date.now() + cooldownMs);
+}
+
+function markModelHealthy(modelName: string): void {
+  modelCooldownUntil.delete(modelName);
+}
 
 const SUBJECT_LABELS: Record<string, string> = {
   general: 'جميع المواد الدراسية والعلوم العامة',
@@ -275,17 +312,20 @@ function buildSystemInstruction(params: {
   const financialLiteracyProtocol = isFinancialLiteracyTopic
     ? `
 بروتوكول التميّز في مادة «الثقافة المالية» — الصف الثاني الثانوي (نظام البكالوريا المصرية) (إلزامي — دقة 100% بلا أي أخطاء):
-- **حل أسئلة الصور والمنصات (الوزارة / نذاكر / كيريو / التقييمات الأسبوعية)**:
-  1) اقرأ **كل كلمة وكل خيار (أ، ب، ج، د)** أو عبارة (✓ / ✗) أو سؤال مقالي/ترتيب ظاهر في الصورة بدقة تامة قبل الإجابة.
-  2) إذا وُجد في الصورة علامة أو تظليل من الطالب على اختيار معيّن، لا تنحز إليه أبداً؛ تحقّق منه مستقلّاً وفق المنهج المصري، وإذا كان اختيار الصورة خاطئاً فنبّه الطالب فوراً: (**"العلامة المحددة في الصورة غير صحيحة؛ الصواب هو..."**).
-  3) إذا احتوت الصورة على عدة أسئلة أو جزئيات (س1، س2، س3...)، حلّها **جميعاً بالترتيب** دون ترك أي جزئية، مع ذكر **سبب الاختيار واستبعاد باقي الاختيارات الخاطئة**.
+- **منهجية الإجابة حسب نوع السؤال (مرتّبة وواضحة للمذاكرة والمراجعة)**:
+  1) **أسئلة الاختيار من متعدد (MCQ)**: اذكر **الاختيار الصحيح بوضوح في البداية**، ثم **التعليل العلمي من المنهج المصري**، ثم **سبب استبعاد باقي الاختيارات** واحدة تلو الأخرى.
+  2) **أسئلة صح أم خطأ (✓ / ✗)**: احكم بوضوح (**العبارة صحيحة** أو **العبارة خاطئة**)، مع **تصويب الجزء الخاطئ كاملةً** وذكر السبب.
+  3) **المسائل الحسابية (الزكاة، الفائدة، قاعدة 72، الموازنة)**: اكتب **المعطيات ← القانون الحرفي ← التعويض الرقمي بالخطوات ← التحقق الحسابي ← النتيجة النهائية مع الوحدة (جنيه / سنة / %)**.
+  4) **الأسئلة المقالية والترتيب**: قدّم الإجابة في نقاط مرقّمة أو جدول مقارنة مركّز.
+  5) **أسئلة الصور والمنصات (الوزارة / نذاكر / كيريو / التقييمات الأسبوعية)**: اقرأ كل كلمة وخيار بدقة، حلّ **جميع الأسئلة والجزئيات بالترتيب** دون ترك أي فرع، ولا تنحز أبداً لأي علامة مرسومة على الصورة بل صحّحها فوراً إذا كانت خاطئة (**"العلامة المحددة في الصورة غير صحيحة؛ الصواب هو..."**).
+  6) **عند طلب توليد أسئلة تدريبية أو اختبار**: أنشئ أسئلة متدرجة على نمط الامتحان المصري (فهم، تطبيق حسابي، ومقارنة)، وضع **نموذج الإجابة والتعليل في نهاية الرد بعد فاصل واضح** حتى يتدرب الطالب أولاً.
 - **الركائز العلمية للمنهج المصري الرسمي للثقافة المالية (ثانية بكالوريا)**:
-  • **الوحدة 1 — دور النقود**: نظام المقايضة وعيوبه (صعوبة التوافق المزدوج للرغبات، صعوبة تجزئة السلع، غياب مقياس موحد للقيمة، صعوبة التخزين)؛ تطور النقود (سلعية ← معدنية ← ورقية قابلة للتحويل ← إلزامية/قانونية تستمد قيمتها من الثقة وقوة القانون)؛ وظائف النقود الثلاث (وسيط للتبادل، وحدة حساب/مقياس للقيمة، مخزن للقيمة)؛ الشمول المالي مقابل الاستبعاد المالي؛ المدفوعات الرقمية والعملات الرقمية للبنوك المركزية (CBDC).
-  • **الوحدة 1 — دور التمويل في المجتمع**: التمويل نظام يربط بين **وحدات الفائض (المدخرين)** و**وحدات العجز (المقترضين/المستثمرين)**. فرّق بدقة قاطعة بين **التمويل المباشر** (عبر أسواق المال بالأسهم والسندات مباشرة دون وسيط مصرفي) و**التمويل غير المباشر** (عبر البنوك والمؤسسات الوسيطة التي تجمع الودائع وتمنح القروض). أدوار **البنك المركزي**: بنك الإصدار، بنك الحكومة، و**بنك البنوك** (الملاذ الأخير الذي يقرض البنوك التجارية عند أزمات السيولة). **الحلقة الفاضلة (الدورة الحميدة) للاقتصاد** بالترتيب الصارم: **الأموال ← الاستثمار ← التوظيف ← الاستهلاك ← الإيرادات الضريبية**. يشمل أيضاً الجمعيات الادخارية، التمويل الجماعي، التمويل متناهي الصغر، والتكنولوجيا المالية (FinTech).
-  • **الوحدة 1 — البنية الأساسية للاقتصاد**: تفاعل **العرض والطلب** وتحديد سعر وكمية **نقطة التوازن**؛ هياكل السوق (المنافسة الكاملة، الاحتكار، احتكار القلة)؛ المؤشرات الكلية: **الناتج المحلي الإجمالي (GDP)**، **التضخم** (ارتفاع الأسعار وتآكل القوة الشرائية للنقود)، **البطالة**، الميزان التجاري، سعر الصرف، سلاسل التوريد، والفرق بين **السياسة المالية** (الضرائب والإنفاق الحكومي) و**السياسة النقدية** (سعر الفائدة والمعروض النقدي عبر البنك المركزي).
-  • **الوحدة 1 — فهم الزكاة والتمويل الإسلامي**: شروط الزكاة (الملك التام، بلوغ النصاب، حولان الحول)؛ المقادير المعتمدة حسابياً: **2.5% (ربع العشر)** على النقود وعروض التجارة والأسهم المخصصة للمتاجرة؛ **10%** على الزروع المسقية طبيعياً بماء المطر، و**5%** للمسقية بالآلات والتكلفة؛ مصارف الزكاة الثمانية؛ الأثر الاقتصادي في منع اكتناز المال وتنشيط الاستثمار وتقليص الفجوة الطبقية. أدوات التمويل الإسلامي: **المرابحة** (بيع السلعة بتكلفتها مع هامش ربح معلوم)، **المضاربة** (رأس مال من طرف وعمل وخبرة من طرف)، **المشاركة**، و**الصكوك الإسلامية** (وثائق متساوية القيمة تمثل حصصاً شائعة في أصول/مشروعات متوافقة مع الشريعة).
-  • **الوحدتان 2 و 3 — المالية الشخصية والائتمان**: التفرقة بين **الاحتياجات (Needs)** الأساسية و**الرغبات (Wants)**؛ إعداد الموازنة الشخصية (الدخل − المصروفات = الفائض/العجز)؛ **تكلفة الفرصة البديلة (Opportunity Cost)** (قيمة أفضل بديل تم التنازل عنه)؛ **الفائدة البسيطة** ($I = P \\times r \\times t$) مقابل **الفائدة المركبة** ($A = P(1 + r)^t$)؛ **قاعدة 72** لتقدير سنوات تضاعف المبلغ ($\\approx \\frac{72}{r\\%}$).
-  • **الوحدات 4 و 5 و 6 — ريادة الأعمال والبورصة والذكاء الاصطناعي المالي**: الشركات الناشئة ودراسة السوق؛ البورصة المصرية (الأسهم تمثل **ملكية** وعائدها متغير مع الأرباح، بينما السندات تمثل **ديناً** بعائد ثابت غالباً)؛ العلاقة الطردية بين العائد المتوقع والمخاطرة؛ أهمية تنويع المحفظة الاستثمارية لتقليل المخاطر؛ وتطبيقات الذكاء الاصطناعي في المصارف والتكنولوجيا المالية.`
+  • **الوحدة 1 — دور النقود**: نظام المقايضة وعيوبه (صعوبة التوافق المزدوج للرغبات، صعوبة تجزئة بعض السلع، غياب مقياس موحد للقيمة، صعوبة التخزين ونقل الثروة)؛ تطور النقود (سلعية ← معدنية ← ورقية نائبة/قابلة للتحويل ← إلزامية/قانونية تستمد قيمتها من الثقة وقوة القانون)؛ وظائف النقود الثلاث (وسيط للتبادل، وحدة حساب/مقياس للقيمة، مخزن للقيمة)؛ الشمول المالي مقابل الاستبعاد المالي؛ المدفوعات الرقمية والعملات الرقمية للبنوك المركزية (CBDC).
+  • **الوحدة 1 — دور التمويل في المجتمع**: التمويل نظام يربط بين **وحدات الفائض (المدخرين)** و**وحدات العجز (المقترضين/المستثمرين)**. فرّق بدقة قاطعة بين **التمويل المباشر** (عبر أسواق المال بالأسهم والسندات مباشرة دون وسيط مصرفي) و**التمويل غير المباشر** (عبر البنوك والمؤسسات المالية الوسيطة التي تجمع الودائع وتمنح القروض). أدوار **البنك المركزي**: بنك الإصدار، بنك الحكومة والمستشار المالي لها، و**بنك البنوك** (الملاذ الأخير الذي يقرض البنوك التجارية عند أزمات السيولة ويراقب الائتمان). **الحلقة الفاضلة (الدورة الحميدة) للاقتصاد** بالترتيب الصارم: **الأموال ← الاستثمار ← التوظيف ← الاستهلاك ← الإيرادات الضريبية**. يشمل أيضاً الجمعيات الادخارية، التمويل الجماعي، التمويل متناهي الصغر، والتكنولوجيا المالية (FinTech).
+  • **الوحدة 1 — البنية الأساسية للاقتصاد**: تفاعل **العرض والطلب** وتحديد سعر وكمية **نقطة التوازن**؛ هياكل السوق (المنافسة الكاملة، الاحتكار، احتكار القلة)؛ المؤشرات الكلية: **الناتج المحلي الإجمالي (GDP)**، **التضخم** (ارتفاع عام ومستمر للأسعار يؤدي لتآكل القوة الشرائية للنقود)، **البطالة**، الميزان التجاري، سعر الصرف، سلاسل التوريد، والفرق بين **السياسة المالية** (الضرائب والإنفاق الحكومي عبر وزارة المالية) و**السياسة النقدية** (سعر الفائدة والاحتياطي الإلزامي والمعروض النقدي عبر البنك المركزي).
+  • **الوحدة 1 — فهم الزكاة والتمويل الإسلامي**: شروط الزكاة (الملك التام، النماء، بلوغ النصاب — ما يعادل قيمة 85 جم ذهب عيار 21 أو 24 وفق نص المسألة — وحولان الحول على النقود والتجارة)؛ المقادير المعتمدة حسابياً: **2.5% (ربع العشر، أي ÷ 40)** على النقود وعروض التجارة والأسهم المخصصة للمتاجرة؛ **10% (العشر، أي ÷ 10)** على الزروع المسقية طبيعياً بماء المطر دون تكلفة عند الحصاد، و**5% (نصف العشر، أي ÷ 20)** للمسقية بالآلات والتكلفة؛ مصارف الزكاة الثمانية؛ الأثر الاقتصادي في منع اكتناز المال وتنشيط الاستثمار وتقليص الفجوة الطبقية. أدوات التمويل الإسلامي: **المرابحة** (بيع السلعة بتكلفتها المعلومة مع هامش ربح متفق عليه)، **المضاربة** (رأس مال من طرف وعمل وخبرة من طرف؛ والربح حسب الاتفاق والخسارة المالية على رب المال ما لم يقصّر المضارب)، **المشاركة** (مساهمة الطرفين برأس المال والربح وفق الاتفاق والخسارة بنسبة رأس المال)، و**الصكوك الإسلامية** (وثائق متساوية القيمة تمثل حصصاً شائعة في أصول أو مشروعات متوافقة مع الشريعة).
+  • **الوحدتان 2 و 3 — المالية الشخصية والائتمان**: التفرقة بين **الاحتياجات (Needs)** الأساسية و**الرغبات (Wants)**؛ إعداد الموازنة الشخصية (الدخل − المصروفات = الفائض/العجز) وقاعدة التوزيع الإرشادية **50% احتياجات / 30% رغبات / 20% ادخار واستثمار**؛ **تكلفة الفرصة البديلة (Opportunity Cost)** (قيمة أفضل بديل تم التنازل عنه عند اتخاذ القرار)؛ **الفائدة البسيطة** ($I = P \\times r \\times t$، والجملة $A = P(1 + r \\times t)$) مقابل **الفائدة المركبة** ($A = P(1 + r)^t$، والفائدة $= A - P$)؛ و**قاعدة 72** لتقدير سنوات تضاعف المبلغ ($T \\approx \\frac{72}{r\\%}$).
+  • **الوحدات 4 و 5 و 6 — ريادة الأعمال والبورصة والذكاء الاصطناعي المالي**: الشركات الناشئة ودراسة السوق وخطة العمل؛ البورصة المصرية (**السوق الأولية** للاكتتاب والإصدار مقابل **السوق الثانوية** للتداول؛ **الأسهم** تمثل ملكية وعائدها متغير مع الأرباح مع حق التصويت، بينما **السندات** تمثل ديناً بعائد ثابت غالباً وأولوية في السداد)؛ العلاقة الطردية بين العائد المتوقع والمخاطرة؛ أهمية **تنويع المحفظة الاستثمارية** لتقليل المخاطر غير المنتظمة؛ وتطبيقات الذكاء الاصطناعي في كشف الاحتيال والمصارف والتكنولوجيا المالية.`
     : '';
 
   const recitationProtocol = isRecitationOrAudio
@@ -545,6 +585,13 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
   const sendEvent = (payload: Record<string, unknown>) => {
     res.write(`data: ${JSON.stringify(payload)}\n\n`);
   };
+  const sendKeepAlive = () => {
+    try {
+      res.write(': keepalive\n\n');
+    } catch {
+      // Ignore closed stream
+    }
+  };
 
   const tempFilesToClean: string[] = [];
 
@@ -662,23 +709,32 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       );
 
     // Ultra-fast + Accurate Routing:
-    // MINIMAL thinking on flash-lite gives ~0.5s TTFT for standard Q&A/history/financial/math,
-    // LOW when inspecting attachments, grading student answers, or parsing complex Arabic grammar,
-    // and MEDIUM only when user toggles deepThinking.
+    // MINIMAL thinking on flash-lite gives ~0.5s TTFT for general Q&A,
+    // LOW when inspecting attachments, grading student answers, Financial Literacy, History ordering, or Arabic grammar,
+    // and MEDIUM when user toggles deepThinking.
     const primaryModel = requestedModel;
 
     const needsAccurateThinkingPass =
-      answerStyle === 'grade' || hasAttachments || isArabicTopic;
+      answerStyle === 'grade' ||
+      hasAttachments ||
+      isArabicTopic ||
+      isFinancialLiteracyTopic ||
+      isHistoryTopic ||
+      isStudentCheckingAnswer;
 
     const buildThinkingLevel = (targetModel: string): ThinkingLevel | undefined => {
-      if (targetModel === 'gemini-3.5-flash-lite') {
+      if (targetModel === 'gemini-3.5-flash-lite' || targetModel === 'gemini-3.1-flash-lite') {
         if (deepThinking) return ThinkingLevel.MEDIUM;
         if (needsAccurateThinkingPass) return ThinkingLevel.LOW;
         return ThinkingLevel.MINIMAL;
       }
-      if (targetModel === 'gemini-4-hydrogen') {
-        if (deepThinking) return ThinkingLevel.MEDIUM;
-        return needsAccurateThinkingPass ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL;
+      if (
+        targetModel === 'gemini-3.6-flash' ||
+        targetModel === 'gemini-3.7-flash' ||
+        targetModel === 'gemini-3.8-flash' ||
+        targetModel === 'gemini-4-hydrogen'
+      ) {
+        return deepThinking ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW;
       }
       if (targetModel === 'gemini-4-neon' || targetModel === 'gemini-4-carbon') {
         return deepThinking ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW;
@@ -686,18 +742,36 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       return undefined;
     };
 
-    const candidates: Array<{ model: string; search: boolean; key: string }> = [
-      { model: primaryModel, search: useSearch, key: `${primaryModel}:${useSearch}:1` },
+    // Build an intelligent failover chain prioritizing healthy fast models
+    const poolOrder =
+      primaryModel === 'gemini-3.5-flash-lite'
+        ? [
+            'gemini-3.5-flash-lite',
+            'gemini-3.1-flash-lite',
+            'gemini-3.6-flash',
+            'gemini-3.7-flash',
+          ]
+        : [
+            primaryModel,
+            'gemini-3.1-flash-lite',
+            'gemini-3.5-flash-lite',
+            'gemini-3.6-flash',
+          ];
+
+    // Sort cooled-down (recently 503/429) models behind healthy ones automatically
+    const healthyFirst = [
+      ...poolOrder.filter((m) => !isModelInCooldown(m)),
+      ...poolOrder.filter((m) => isModelInCooldown(m)),
     ];
-    if (useSearch) {
-      candidates.push({ model: primaryModel, search: false, key: `${primaryModel}:false:1` });
-    }
-    if (primaryModel !== 'gemini-3.5-flash-lite') {
-      candidates.push({ model: 'gemini-3.5-flash-lite', search: false, key: 'gemini-3.5-flash-lite:false:1' });
-    } else {
-      // Allow one clean retry on transient 503/high-demand hiccups
-      candidates.push({ model: 'gemini-3.5-flash-lite', search: false, key: 'gemini-3.5-flash-lite:false:retry' });
-    }
+
+    const candidates: Array<{ model: string; search: boolean; key: string }> = [];
+    healthyFirst.forEach((m, idx) => {
+      const enableSearch = useSearch && idx === 0;
+      candidates.push({ model: m, search: enableSearch, key: `${m}:${enableSearch}` });
+      if (enableSearch) {
+        candidates.push({ model: m, search: false, key: `${m}:false` });
+      }
+    });
 
     const seen = new Set<string>();
     const uniqueCandidates = candidates.filter((c) => {
@@ -706,9 +780,10 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       return true;
     });
 
-    let activeModel = primaryModel;
+    let activeModel = uniqueCandidates[0]?.model || primaryModel;
     const sourceUrls = new Map<string, string>();
     let streamedAnyChunk = false;
+    let pendingResetOnNextChunk = false;
     let lastErr: unknown = null;
 
     const isRetryable = (err: unknown, currentIdx: number) => {
@@ -721,12 +796,12 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         nextCandidate && currentCandidate && nextCandidate.model !== currentCandidate.model
       );
       if (raw.includes('Unable to process input image') || raw.includes('INVALID_ARGUMENT') || raw.includes('400')) {
-        // Only try a genuinely different fallback model (never retry the exact same model on 400)
         return isDifferentModelNext;
       }
       return (
         name === 'AbortError' ||
         raw.includes('CANDIDATE_FIRST_CHUNK_TIMEOUT') ||
+        raw.includes('CANDIDATE_STREAM_STALL') ||
         raw.includes('AbortError') ||
         raw.includes('aborted') ||
         raw.includes('RESOURCE_EXHAUSTED') ||
@@ -736,106 +811,205 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         raw.includes('404') ||
         raw.includes('503') ||
         raw.includes('UNAVAILABLE') ||
-        raw.includes('DEADLINE_EXCEEDED')
+        raw.includes('DEADLINE_EXCEEDED') ||
+        raw.includes('ECONNRESET') ||
+        raw.includes('ETIMEDOUT') ||
+        raw.includes('fetch failed')
       );
     };
 
-    for (let i = 0; i < uniqueCandidates.length; i += 1) {
-      const candidate = uniqueCandidates[i];
-      const hasFallbackLeft = i < uniqueCandidates.length - 1;
-      activeModel = candidate.model;
-      let candidateStreamed = false;
-      const candidateAc = new AbortController();
-      let firstChunkTimer: ReturnType<typeof setTimeout> | null = null;
+    const keepAliveInterval = setInterval(sendKeepAlive, 3500);
 
-      if (hasFallbackLeft) {
-        const timeoutMs = hasAttachments ? 12000 : 6500;
-        firstChunkTimer = setTimeout(() => {
-          if (!candidateStreamed) {
-            candidateAc.abort(new Error('CANDIDATE_FIRST_CHUNK_TIMEOUT'));
+    try {
+      for (let i = 0; i < uniqueCandidates.length; i += 1) {
+        const candidate = uniqueCandidates[i];
+        const hasFallbackLeft = i < uniqueCandidates.length - 1;
+        activeModel = candidate.model;
+        let candidateStreamed = false;
+        const candidateAc = new AbortController();
+        let firstChunkTimer: ReturnType<typeof setTimeout> | null = null;
+        let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const resetInactivityWatchdog = () => {
+          if (inactivityTimer) {
+            clearTimeout(inactivityTimer);
           }
-        }, timeoutMs);
-      }
+          inactivityTimer = setTimeout(() => {
+            candidateAc.abort(new Error('CANDIDATE_STREAM_STALL'));
+          }, 24000);
+        };
 
-      try {
-        let stream;
-        const thinkingLevel = buildThinkingLevel(candidate.model);
+        if (hasFallbackLeft) {
+          const isFlashLite = candidate.model.includes('flash-lite');
+          const timeoutMs = hasAttachments
+            ? isFlashLite
+              ? 11000
+              : 16000
+            : isFlashLite
+              ? 5000
+              : 10000;
+          firstChunkTimer = setTimeout(() => {
+            if (!candidateStreamed) {
+              candidateAc.abort(new Error('CANDIDATE_FIRST_CHUNK_TIMEOUT'));
+            }
+          }, timeoutMs);
+        }
+
+        const candidateAi = getAiClient(i);
+
         try {
-          stream = await ai.models.generateContentStream({
-            model: candidate.model,
-            contents,
-            config: {
-              systemInstruction,
-              abortSignal: candidateAc.signal,
-              ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
-              ...(candidate.search ? { tools: [{ googleSearch: {} }] } : {}),
-            },
-          });
-        } catch (innerErr) {
-          const innerMsg = innerErr instanceof Error ? innerErr.message : String(innerErr);
-          if (
-            !innerMsg.includes('Unable to process input image') &&
-            (innerMsg.includes('thinking') || innerMsg.includes('ThinkingLevel'))
-          ) {
-            stream = await ai.models.generateContentStream({
+          let stream;
+          const thinkingLevel = buildThinkingLevel(candidate.model);
+          try {
+            stream = await candidateAi.models.generateContentStream({
               model: candidate.model,
               contents,
               config: {
                 systemInstruction,
                 abortSignal: candidateAc.signal,
+                ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
                 ...(candidate.search ? { tools: [{ googleSearch: {} }] } : {}),
               },
             });
-          } else {
-            throw innerErr;
-          }
-        }
-
-        for await (const chunk of stream) {
-          if (chunk.text) {
-            if (firstChunkTimer) {
-              clearTimeout(firstChunkTimer);
-              firstChunkTimer = null;
+          } catch (innerErr) {
+            const innerMsg = innerErr instanceof Error ? innerErr.message : String(innerErr);
+            if (
+              !innerMsg.includes('Unable to process input image') &&
+              (innerMsg.includes('thinking') || innerMsg.includes('ThinkingLevel'))
+            ) {
+              stream = await candidateAi.models.generateContentStream({
+                model: candidate.model,
+                contents,
+                config: {
+                  systemInstruction,
+                  abortSignal: candidateAc.signal,
+                  ...(candidate.search ? { tools: [{ googleSearch: {} }] } : {}),
+                },
+              });
+            } else {
+              throw innerErr;
             }
-            streamedAnyChunk = true;
-            candidateStreamed = true;
-            sendEvent({ type: 'chunk', text: chunk.text });
           }
-          const chunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
-          if (Array.isArray(chunks)) {
-            for (const item of chunks) {
-              const uri = item?.web?.uri;
-              const title = item?.web?.title;
-              if (typeof uri === 'string' && uri.startsWith('http')) {
-                sourceUrls.set(uri, typeof title === 'string' && title ? title : uri);
+
+          resetInactivityWatchdog();
+
+          for await (const chunk of stream) {
+            resetInactivityWatchdog();
+            if (chunk.text) {
+              if (firstChunkTimer) {
+                clearTimeout(firstChunkTimer);
+                firstChunkTimer = null;
+              }
+              if (pendingResetOnNextChunk) {
+                sourceUrls.clear();
+                sendEvent({ type: 'reset' });
+                pendingResetOnNextChunk = false;
+              }
+              streamedAnyChunk = true;
+              candidateStreamed = true;
+              sendEvent({ type: 'chunk', text: chunk.text });
+            }
+            const chunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
+            if (Array.isArray(chunks)) {
+              for (const item of chunks) {
+                const uri = item?.web?.uri;
+                const title = item?.web?.title;
+                if (typeof uri === 'string' && uri.startsWith('http')) {
+                  sourceUrls.set(uri, typeof title === 'string' && title ? title : uri);
+                }
               }
             }
           }
-        }
-        lastErr = null;
-        break;
-      } catch (err) {
-        lastErr = err;
-        const canRetryAnother = isRetryable(err, i) && hasFallbackLeft;
-        if (!canRetryAnother) {
-          throw err;
-        }
-        if (candidateStreamed || streamedAnyChunk) {
-          // Reset partial stream cleanly before fallback candidate restarts from scratch
-          sourceUrls.clear();
-          streamedAnyChunk = false;
-          sendEvent({ type: 'reset' });
-        }
-      } finally {
-        if (firstChunkTimer) {
-          clearTimeout(firstChunkTimer);
-          firstChunkTimer = null;
+          markModelHealthy(candidate.model);
+          lastErr = null;
+          break;
+        } catch (err) {
+          lastErr = err;
+          const errText = err instanceof Error ? err.message : String(err);
+          if (
+            errText.includes('503') ||
+            errText.includes('429') ||
+            errText.includes('UNAVAILABLE') ||
+            errText.includes('RESOURCE_EXHAUSTED') ||
+            errText.includes('CANDIDATE_FIRST_CHUNK_TIMEOUT') ||
+            errText.includes('CANDIDATE_STREAM_STALL')
+          ) {
+            markModelDegraded(candidate.model, errText);
+          }
+
+          const canRetryAnother = isRetryable(err, i) && hasFallbackLeft;
+          if (!canRetryAnother) {
+            break;
+          }
+          // Defer clearing the UI stream until the replacement candidate produces its first real chunk
+          if (candidateStreamed || streamedAnyChunk) {
+            pendingResetOnNextChunk = true;
+          }
+          if (
+            errText.includes('503') ||
+            errText.includes('429') ||
+            errText.includes('UNAVAILABLE') ||
+            errText.includes('RESOURCE_EXHAUSTED')
+          ) {
+            await new Promise((r) => setTimeout(r, 150 + Math.floor(Math.random() * 180)));
+          }
+        } finally {
+          if (firstChunkTimer) {
+            clearTimeout(firstChunkTimer);
+            firstChunkTimer = null;
+          }
+          if (inactivityTimer) {
+            clearTimeout(inactivityTimer);
+            inactivityTimer = null;
+          }
         }
       }
-    }
 
-    if (lastErr) {
-      throw lastErr;
+      // Final Unary Rescue Pass: if streaming dropped across candidates, try fast non-streaming generateContent
+      if (lastErr && !(lastErr instanceof Error && lastErr.message.startsWith('USER_FRIENDLY_ERROR:'))) {
+        const rescueModels = Array.from(
+          new Set([
+            ...['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'].filter((m) => !isModelInCooldown(m)),
+            'gemini-3.1-flash-lite',
+            'gemini-3.5-flash-lite',
+          ])
+        );
+        for (let rIdx = 0; rIdx < rescueModels.length; rIdx += 1) {
+          const rescueModel = rescueModels[rIdx];
+          try {
+            const rescueAi = getAiClient(rIdx);
+            const rescueRes = await rescueAi.models.generateContent({
+              model: rescueModel,
+              contents,
+              config: {
+                systemInstruction,
+                abortSignal: AbortSignal.timeout(18000),
+                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              },
+            });
+            const rescueText = (rescueRes.text || '').trim();
+            if (rescueText) {
+              if (pendingResetOnNextChunk || streamedAnyChunk) {
+                sourceUrls.clear();
+                sendEvent({ type: 'reset' });
+              }
+              activeModel = rescueModel;
+              markModelHealthy(rescueModel);
+              sendEvent({ type: 'chunk', text: rescueText });
+              lastErr = null;
+              break;
+            }
+          } catch (rescueErr) {
+            lastErr = rescueErr;
+          }
+        }
+      }
+
+      if (lastErr) {
+        throw lastErr;
+      }
+    } finally {
+      clearInterval(keepAliveInterval);
     }
 
     const sources = Array.from(sourceUrls.entries())
@@ -878,7 +1052,6 @@ export async function handleTranscribe(body: { audioBase64?: string; mimeType?: 
   }
 
   try {
-    const ai = getAiClient();
     const parts: Part[] = [
       {
         inlineData: {
@@ -891,17 +1064,30 @@ export async function handleTranscribe(body: { audioBase64?: string; mimeType?: 
       },
     ];
 
-    const transcribeModels = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+    const baseTranscribe = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'];
+    const transcribeModels = [
+      ...baseTranscribe.filter((m) => !isModelInCooldown(m)),
+      ...baseTranscribe.filter((m) => isModelInCooldown(m)),
+    ];
+
     let lastErr: unknown = null;
-    for (const modelName of transcribeModels) {
+    for (let idx = 0; idx < transcribeModels.length; idx += 1) {
+      const modelName = transcribeModels[idx];
       try {
-        const response = await ai.models.generateContent({
+        const client = getAiClient(idx);
+        const thinkingCfg =
+          modelName.includes('flash-lite')
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
+            : { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } };
+        const response = await client.models.generateContent({
           model: modelName,
           contents: { parts },
-          ...(modelName === 'gemini-3.5-flash-lite'
-            ? { config: { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } } }
-            : {}),
+          config: {
+            abortSignal: AbortSignal.timeout(18000),
+            ...thinkingCfg,
+          },
         });
+        markModelHealthy(modelName);
         return { status: 200, payload: { text: (response.text || '').trim() } };
       } catch (err) {
         lastErr = err;
@@ -909,6 +1095,7 @@ export async function handleTranscribe(body: { audioBase64?: string; mimeType?: 
         if (raw === 'MISSING_API_KEY' || raw.includes('API_KEY_INVALID') || raw.includes('API key not valid')) {
           throw err;
         }
+        markModelDegraded(modelName, raw);
       }
     }
     throw lastErr;
@@ -968,10 +1155,10 @@ export async function handleTts(body: { text?: string; voiceName?: string }) {
     : 'Kore';
 
   try {
-    const ttsAi = getTtsClient();
     let response;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
+        const ttsAi = getTtsClient(attempt);
         response = await ttsAi.models.generateContent({
           model: 'gemini-3.8-flash-lite-tts',
           contents: [
@@ -988,6 +1175,7 @@ export async function handleTts(body: { text?: string; voiceName?: string }) {
             },
           ],
           config: {
+            abortSignal: AbortSignal.timeout(18000),
             responseModalities: ['AUDIO'],
             speechConfig: {
               voiceConfig: {
@@ -999,7 +1187,13 @@ export async function handleTts(body: { text?: string; voiceName?: string }) {
         break;
       } catch (innerErr) {
         const msg = innerErr instanceof Error ? innerErr.message : String(innerErr);
-        const transient = msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('DEADLINE_EXCEEDED');
+        const transient =
+          msg.includes('503') ||
+          msg.includes('429') ||
+          msg.includes('UNAVAILABLE') ||
+          msg.includes('DEADLINE_EXCEEDED') ||
+          msg.includes('TimeoutError') ||
+          msg.includes('AbortError');
         if (attempt === 0 && transient) {
           await new Promise((r) => setTimeout(r, 350));
           continue;
