@@ -35,6 +35,7 @@ interface GeneratedImageItem {
   modelUsed: string;
   provider: string;
   orcaCreditsNeeded?: boolean;
+  edenCreditsNeeded?: boolean;
   createdAtMs: number;
 }
 
@@ -53,6 +54,7 @@ interface GeneratedFileItem {
 interface CreativeStudioPageProps {
   initialSubject?: BaccalaureateSubject;
   onAttachAndChat: (attachment: LocalAttachment, suggestedPrompt: string) => void;
+  onSaveToLibrary?: (attachment: LocalAttachment) => void;
   onOpenChat: () => void;
 }
 
@@ -298,9 +300,11 @@ async function svgDataUrlToPngDataUrl(svgDataUrl: string, width: number, height:
 export function CreativeStudioPage({
   initialSubject = 'financial_literacy',
   onAttachAndChat,
+  onSaveToLibrary,
   onOpenChat,
 }: CreativeStudioPageProps) {
   const [studioTab, setStudioTab] = useState<StudioTab>('images');
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   // Image Generator State
   const [imgPrompt, setImgPrompt] = useState('');
@@ -322,6 +326,11 @@ export function CreativeStudioPage({
   const [copiedFile, setCopiedFile] = useState(false);
 
   const printableRef = useRef<HTMLDivElement | null>(null);
+
+  const flashSavedNotice = (label: string) => {
+    setSavedNotice(label);
+    window.setTimeout(() => setSavedNotice(null), 2600);
+  };
 
   const handleGenerateImage = async (customPrompt?: string) => {
     const targetPrompt = (customPrompt ?? imgPrompt).trim();
@@ -350,6 +359,7 @@ export function CreativeStudioPage({
         modelUsed?: string;
         provider?: string;
         orcaCreditsNeeded?: boolean;
+        edenCreditsNeeded?: boolean;
       };
       if (!res.ok || !json.dataUrl) {
         setImgError(json.error || 'تعذر إنشاء الصورة حالياً.');
@@ -366,9 +376,36 @@ export function CreativeStudioPage({
         modelUsed: json.modelUsed || 'ai',
         provider: json.provider || 'diagram-studio',
         orcaCreditsNeeded: Boolean(json.orcaCreditsNeeded),
+        edenCreditsNeeded: Boolean(json.edenCreditsNeeded),
         createdAtMs: Date.now(),
       };
       setGeneratedImages((prev) => [item, ...prev].slice(0, 8));
+
+      if (onSaveToLibrary) {
+        let saveDataUrl = item.dataUrl;
+        let saveMime = item.mimeType;
+        if (item.kind === 'svg') {
+          try {
+            saveDataUrl = await svgDataUrlToPngDataUrl(item.dataUrl, item.width, item.height);
+            saveMime = 'image/png';
+          } catch {
+            // Keep SVG dataUrl fallback
+          }
+        }
+        const base64 = saveDataUrl.includes('base64,') ? saveDataUrl.split('base64,')[1] : '';
+        if (base64) {
+          onSaveToLibrary({
+            id: item.id,
+            name: `صورة_${item.id.slice(-5)}.${saveMime === 'image/png' ? 'png' : 'svg'}`,
+            mimeType: saveMime,
+            sizeBytes: Math.round(base64.length * 0.75),
+            data: base64,
+            previewUrl: saveDataUrl,
+            kind: 'image',
+          });
+          flashSavedNotice('تم حفظ الصورة تلقائياً في مكتبة «ملفاتي والوسائط»');
+        }
+      }
     } catch {
       setImgError('تعذر الاتصال بخادم توليد الصور. تأكد من اتصالك وأعد المحاولة.');
     } finally {
@@ -463,7 +500,7 @@ export function CreativeStudioPage({
         setFileError(json.error || 'تعذر إنشاء الملف حالياً.');
         return;
       }
-      setGeneratedFile({
+      const newFile: GeneratedFileItem = {
         id: `file_${Date.now()}`,
         title: json.title || 'مستند مُعِين AI',
         content: json.content,
@@ -473,7 +510,25 @@ export function CreativeStudioPage({
         provider: json.provider || 'gemini',
         modelUsed: json.modelUsed || 'ai',
         createdAtMs: Date.now(),
-      });
+      };
+      setGeneratedFile(newFile);
+
+      if (onSaveToLibrary) {
+        const textBytes = new TextEncoder().encode(newFile.content);
+        let bin = '';
+        for (let i = 0; i < textBytes.length; i += 1) {
+          bin += String.fromCharCode(textBytes[i]);
+        }
+        onSaveToLibrary({
+          id: newFile.id,
+          name: `${newFile.title.slice(0, 34)}.${newFile.fileFormat === 'csv' ? 'csv' : 'md'}`,
+          mimeType: newFile.fileFormat === 'csv' ? 'text/csv' : 'text/markdown',
+          sizeBytes: textBytes.byteLength,
+          data: btoa(bin),
+          kind: 'document',
+        });
+        flashSavedNotice('تم حفظ الملف تلقائياً في مكتبة «ملفاتي والوسائط»');
+      }
     } catch {
       setFileError('تعذر الاتصال بخادم إنشاء الملفات.');
     } finally {
@@ -545,7 +600,7 @@ export function CreativeStudioPage({
         <div className="space-y-1.5 max-w-2xl">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-200 bg-white/10 px-3 py-1 rounded-full border border-white/15">
             <Wand2 className="w-3.5 h-3.5" />
-            <span>استوديو مُعِين الإبداعي — مدعوم بـ OrcaRouter والذكاء التوليدي</span>
+            <span>استوديو مُعِين الإبداعي — مدعوم بـ OrcaRouter و Eden AI والذكاء التوليدي</span>
           </div>
           <h2 className="text-lg sm:text-2xl font-extrabold leading-tight text-balance">
             توليد الصور والمخططات التعليمية وإنشاء الملفات الفورية
@@ -584,6 +639,13 @@ export function CreativeStudioPage({
         </div>
       </div>
 
+      {savedNotice && (
+        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-4 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2 print:hidden">
+          <Check className="w-4 h-4 shrink-0" />
+          <span>{savedNotice}</span>
+        </div>
+      )}
+
       {studioTab === 'images' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Controls Column */}
@@ -612,7 +674,8 @@ export function CreativeStudioPage({
                   onChange={(e) => setImgModel(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-semibold"
                 >
-                  <option value="auto">تلقائي ذكي (OrcaRouter + مخطط بصري)</option>
+                  <option value="auto">تلقائي ذكي (OrcaRouter + Eden AI + المخطط البصري)</option>
+                  <option value="edenai">Eden AI (OpenAI / Stability AI)</option>
                   <option value="minimax/minimax-h3-image-highspeed">MiniMax H3 Image (OrcaRouter)</option>
                   <option value="google/imagen-4.0-fast-generate-001">Imagen 4 Fast (OrcaRouter)</option>
                   <option value="gpt-image-2.5-flare">GPT Image 2.5 (OrcaRouter)</option>
@@ -699,11 +762,11 @@ export function CreativeStudioPage({
           <div className="lg:col-span-7 space-y-4">
             {activeImage ? (
               <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-900/70 p-4 space-y-3">
-                {activeImage.orcaCreditsNeeded && activeImage.kind === 'svg' && (
+                {(activeImage.orcaCreditsNeeded || activeImage.edenCreditsNeeded) && activeImage.kind === 'svg' && (
                   <div className="px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
                     <Coins className="w-4 h-4 shrink-0" />
                     <span>
-                      تم تحويل الطلب تلقائياً إلى <strong>مخطط بصري تعليمي (PNG/SVG) مجاني</strong> لأن رصيد OrcaRouter الحالي انتهى (402). يمكنك تحميل الصورة أو شحن رصيد OrcaRouter للصور الواقعية.
+                      تم إنشاء <strong>مخطط بصري تعليمي (PNG/SVG) مجاني</strong> لأن أرصدة OrcaRouter / Eden AI للصور الواقعية تحتاج شحناً. يمكنك تحميل الصورة فوراً أو شحن الرصيد للصور الواقعية.
                     </span>
                   </div>
                 )}

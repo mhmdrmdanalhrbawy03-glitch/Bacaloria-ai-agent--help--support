@@ -24,7 +24,27 @@ export function getOrcaRouterKey(): string {
   return (process.env.ORCAROUTER_API_KEY || '').trim();
 }
 
+export function getEdenAiKey(): string {
+  return (process.env.EDENAI_API_KEY || '').trim();
+}
+
 const ORCA_BASE_URL = 'https://api.orcarouter.ai/v1';
+const EDEN_BASE_URL = 'https://api.edenai.run';
+
+const externalQuotaCooldown = new Map<string, number>();
+
+function isExternalBlocked(provider: string): boolean {
+  const until = externalQuotaCooldown.get(provider) ?? 0;
+  if (until <= Date.now()) {
+    externalQuotaCooldown.delete(provider);
+    return false;
+  }
+  return true;
+}
+
+function markExternalBlocked(provider: string, ms = 90_000): void {
+  externalQuotaCooldown.set(provider, Date.now() + ms);
+}
 
 async function callOrcaChatCompletion(
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
@@ -50,6 +70,7 @@ async function callOrcaChatCompletion(
   });
   const rawText = await res.text();
   if (!res.ok) {
+    if (res.status === 402) markExternalBlocked('orca-chat');
     throw new Error(`ORCA_${res.status}:${rawText.slice(0, 300)}`);
   }
   const json = JSON.parse(rawText) as {
@@ -59,6 +80,47 @@ async function callOrcaChatCompletion(
   const content = (json.choices?.[0]?.message?.content || '').trim();
   if (!content) {
     throw new Error('ORCA_EMPTY_RESPONSE');
+  }
+  return { text: content, model: json.model || model };
+}
+
+async function callEdenChatCompletion(
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+  model = 'openai/gpt-4o-mini',
+  timeoutMs = 20000
+): Promise<{ text: string; model: string }> {
+  const key = getEdenAiKey();
+  if (!key) {
+    throw new Error('EDEN_NOT_CONFIGURED');
+  }
+  const res = await fetch(`${EDEN_BASE_URL}/v3/llm/chat/completions`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${key}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      max_tokens: 4096,
+      temperature: 0.35,
+    }),
+  });
+  const rawText = await res.text();
+  if (!res.ok) {
+    if (res.status === 402 || rawText.includes('Insufficient AI credit')) {
+      markExternalBlocked('eden-chat');
+    }
+    throw new Error(`EDEN_${res.status}:${rawText.slice(0, 300)}`);
+  }
+  const json = JSON.parse(rawText) as {
+    model?: string;
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const content = (json.choices?.[0]?.message?.content || '').trim();
+  if (!content) {
+    throw new Error('EDEN_EMPTY_RESPONSE');
   }
   return { text: content, model: json.model || model };
 }
@@ -1048,14 +1110,14 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         }
       }
 
-      // Cross-provider rescue via OrcaRouter when configured and no binary attachments
+      // Cross-provider rescue via OrcaRouter & Eden AI when configured and no binary attachments
       if (
         lastErr &&
         !hasAttachments &&
-        getOrcaRouterKey() &&
+        (getOrcaRouterKey() || getEdenAiKey()) &&
         !(lastErr instanceof Error && lastErr.message.startsWith('USER_FRIENDLY_ERROR:'))
       ) {
-        const orcaMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+        const extMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
           { role: 'system', content: systemInstruction },
           ...history
             .filter((m) => m && typeof m.text === 'string' && m.text.trim())
@@ -1065,19 +1127,38 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
             })),
           { role: 'user', content: currentMessage.trim() },
         ];
-        for (const orcaModel of ['orcarouter/free', 'google/gemini-2.5-flash-lite']) {
-          try {
-            const orcaRes = await callOrcaChatCompletion(orcaMessages, orcaModel, 18000);
-            if (pendingResetOnNextChunk || streamedAnyChunk) {
-              sourceUrls.clear();
-              sendEvent({ type: 'reset' });
+        if (getOrcaRouterKey() && !isExternalBlocked('orca-chat')) {
+          for (const orcaModel of ['orcarouter/free', 'google/gemini-2.5-flash-lite']) {
+            try {
+              const orcaRes = await callOrcaChatCompletion(extMessages, orcaModel, 18000);
+              if (pendingResetOnNextChunk || streamedAnyChunk) {
+                sourceUrls.clear();
+                sendEvent({ type: 'reset' });
+              }
+              activeModel = orcaRes.model;
+              sendEvent({ type: 'chunk', text: orcaRes.text });
+              lastErr = null;
+              break;
+            } catch {
+              // Continue to next external provider
             }
-            activeModel = orcaRes.model;
-            sendEvent({ type: 'chunk', text: orcaRes.text });
-            lastErr = null;
-            break;
-          } catch {
-            // Fall through to original Gemini error reporting if Orca lacks credits/rate-limits
+          }
+        }
+        if (lastErr && getEdenAiKey() && !isExternalBlocked('eden-chat')) {
+          for (const edenModel of ['openai/gpt-4o-mini', 'deepseek-flash']) {
+            try {
+              const edenRes = await callEdenChatCompletion(extMessages, edenModel, 18000);
+              if (pendingResetOnNextChunk || streamedAnyChunk) {
+                sourceUrls.clear();
+                sendEvent({ type: 'reset' });
+              }
+              activeModel = `eden:${edenRes.model}`;
+              sendEvent({ type: 'chunk', text: edenRes.text });
+              lastErr = null;
+              break;
+            } catch {
+              // Fall through to standard error reporting
+            }
           }
         }
       }
@@ -1424,6 +1505,7 @@ const ASPECT_RATIO_DIMENSIONS: Record<string, { size: string; width: number; hei
 
 const ALLOWED_IMAGE_MODELS = new Set([
   'auto',
+  'edenai',
   'minimax/minimax-h3-image-highspeed',
   'google/imagen-4.0-fast-generate-001',
   'gpt-image-2.5-flare',
@@ -1456,97 +1538,197 @@ export async function handleGenerateImage(body: {
   const allowDiagramFallback = body.allowDiagramFallback !== false;
 
   let orcaCreditsNeeded = false;
+  let edenCreditsNeeded = false;
   let lastRasterError = '';
 
   // Step 1: Try OrcaRouter real raster image generation when configured & mode != diagram
   const orcaKey = getOrcaRouterKey();
-  if (mode !== 'diagram' && orcaKey) {
-    const orcaModels =
-      requestedModel === 'auto'
-        ? [
-            'minimax/minimax-h3-image-highspeed',
-            'google/imagen-4.0-fast-generate-001',
-            'gpt-image-2.5-flare',
-          ]
-        : [requestedModel, 'minimax/minimax-h3-image-highspeed'];
+  if (mode !== 'diagram' && requestedModel !== 'edenai' && orcaKey) {
+    if (isExternalBlocked('orca-image')) {
+      orcaCreditsNeeded = true;
+    } else {
+      const orcaModels =
+        requestedModel === 'auto'
+          ? [
+              'minimax/minimax-h3-image-highspeed',
+              'google/imagen-4.0-fast-generate-001',
+              'gpt-image-2.5-flare',
+            ]
+          : [requestedModel, 'minimax/minimax-h3-image-highspeed'];
 
-    for (const imgModel of Array.from(new Set(orcaModels))) {
+      for (const imgModel of Array.from(new Set(orcaModels))) {
+        try {
+          const res = await fetch(`${ORCA_BASE_URL}/images/generations`, {
+            method: 'POST',
+            signal: AbortSignal.timeout(28000),
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${orcaKey}`,
+            },
+            body: JSON.stringify({
+              model: imgModel,
+              prompt,
+              n: 1,
+              size: dims.size,
+              response_format: 'b64_json',
+            }),
+          });
+
+          const rawText = await res.text();
+          if (!res.ok) {
+            lastRasterError = rawText;
+            if (
+              res.status === 402 ||
+              rawText.includes('insufficient_quota') ||
+              rawText.includes('out of credits') ||
+              rawText.includes('free_quota_exhausted')
+            ) {
+              orcaCreditsNeeded = true;
+              markExternalBlocked('orca-image');
+              break;
+            }
+            continue;
+          }
+
+          const parsed = JSON.parse(rawText) as {
+            data?: Array<{ b64_json?: string; url?: string }>;
+          };
+          const first = parsed.data?.[0];
+          if (first?.b64_json) {
+            return {
+              status: 200,
+              payload: {
+                kind: 'raster',
+                mimeType: 'image/png',
+                dataUrl: `data:image/png;base64,${first.b64_json}`,
+                width: dims.width,
+                height: dims.height,
+                modelUsed: imgModel,
+                provider: 'orcarouter',
+                orcaCreditsNeeded: false,
+                edenCreditsNeeded: false,
+              },
+            };
+          }
+
+          if (first?.url) {
+            const safeUrl = isSafeHttpsImageUrl(first.url);
+            if (safeUrl) {
+              const imgRes = await fetch(safeUrl.toString(), {
+                signal: AbortSignal.timeout(15000),
+              });
+              if (imgRes.ok) {
+                const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+                if (ct.startsWith('image/')) {
+                  const buf = Buffer.from(await imgRes.arrayBuffer());
+                  if (buf.byteLength > 0 && buf.byteLength <= 12 * 1024 * 1024) {
+                    return {
+                      status: 200,
+                      payload: {
+                        kind: 'raster',
+                        mimeType: ct,
+                        dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+                        width: dims.width,
+                        height: dims.height,
+                        modelUsed: imgModel,
+                        provider: 'orcarouter',
+                        orcaCreditsNeeded: false,
+                        edenCreditsNeeded: false,
+                      },
+                    };
+                  }
+                }
+              }
+            }
+          }
+        } catch (err) {
+          lastRasterError = err instanceof Error ? err.message : String(err);
+        }
+      }
+    }
+  }
+
+  // Step 2: Try Eden AI real raster image generation when configured & mode != diagram
+  const edenKey = getEdenAiKey();
+  if (mode !== 'diagram' && edenKey) {
+    if (isExternalBlocked('eden-image')) {
+      edenCreditsNeeded = true;
+    } else {
       try {
-        const res = await fetch(`${ORCA_BASE_URL}/images/generations`, {
+        const edenRes = await fetch(`${EDEN_BASE_URL}/v2/image/generation`, {
           method: 'POST',
           signal: AbortSignal.timeout(28000),
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${orcaKey}`,
+            Authorization: `Bearer ${edenKey}`,
           },
           body: JSON.stringify({
-            model: imgModel,
-            prompt,
-            n: 1,
-            size: dims.size,
-            response_format: 'b64_json',
+            providers: 'openai,stabilityai',
+            text: prompt,
+            resolution: dims.size === '1344x768' || dims.size === '1152x896' ? '1024x1024' : '1024x1024',
+            num_images: 1,
           }),
         });
-
-        const rawText = await res.text();
-        if (!res.ok) {
-          lastRasterError = rawText;
-          if (
-            res.status === 402 ||
-            rawText.includes('insufficient_quota') ||
-            rawText.includes('out of credits') ||
-            rawText.includes('free_quota_exhausted')
-          ) {
-            orcaCreditsNeeded = true;
-            break;
+        const edenRaw = await edenRes.text();
+        if (!edenRes.ok) {
+          lastRasterError = edenRaw;
+          if (edenRes.status === 402 || edenRaw.includes('Insufficient AI credit')) {
+            edenCreditsNeeded = true;
+            markExternalBlocked('eden-image');
           }
-          continue;
-        }
-
-        const parsed = JSON.parse(rawText) as {
-          data?: Array<{ b64_json?: string; url?: string }>;
-        };
-        const first = parsed.data?.[0];
-        if (first?.b64_json) {
-          return {
-            status: 200,
-            payload: {
-              kind: 'raster',
-              mimeType: 'image/png',
-              dataUrl: `data:image/png;base64,${first.b64_json}`,
-              width: dims.width,
-              height: dims.height,
-              modelUsed: imgModel,
-              provider: 'orcarouter',
-              orcaCreditsNeeded: false,
-            },
-          };
-        }
-
-        if (first?.url) {
-          const safeUrl = isSafeHttpsImageUrl(first.url);
-          if (safeUrl) {
-            const imgRes = await fetch(safeUrl.toString(), {
-              signal: AbortSignal.timeout(15000),
-            });
-            if (imgRes.ok) {
-              const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
-              if (ct.startsWith('image/')) {
-                const buf = Buffer.from(await imgRes.arrayBuffer());
-                if (buf.byteLength > 0 && buf.byteLength <= 12 * 1024 * 1024) {
-                  return {
-                    status: 200,
-                    payload: {
-                      kind: 'raster',
-                      mimeType: ct,
-                      dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
-                      width: dims.width,
-                      height: dims.height,
-                      modelUsed: imgModel,
-                      provider: 'orcarouter',
-                      orcaCreditsNeeded: false,
-                    },
-                  };
+        } else {
+          const edenJson = JSON.parse(edenRaw) as Record<
+            string,
+            {
+              status?: string;
+              items?: Array<{ image?: string; image_resource_url?: string }>;
+            }
+          >;
+          for (const prov of ['openai', 'stabilityai']) {
+            const firstItem = edenJson[prov]?.items?.[0];
+            if (firstItem?.image) {
+              return {
+                status: 200,
+                payload: {
+                  kind: 'raster',
+                  mimeType: 'image/png',
+                  dataUrl: `data:image/png;base64,${firstItem.image}`,
+                  width: 1024,
+                  height: 1024,
+                  modelUsed: `edenai/${prov}`,
+                  provider: 'edenai',
+                  orcaCreditsNeeded,
+                  edenCreditsNeeded: false,
+                },
+              };
+            }
+            if (firstItem?.image_resource_url) {
+              const safeUrl = isSafeHttpsImageUrl(firstItem.image_resource_url);
+              if (safeUrl) {
+                const imgRes = await fetch(safeUrl.toString(), {
+                  signal: AbortSignal.timeout(15000),
+                });
+                if (imgRes.ok) {
+                  const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+                  if (ct.startsWith('image/')) {
+                    const buf = Buffer.from(await imgRes.arrayBuffer());
+                    if (buf.byteLength > 0 && buf.byteLength <= 12 * 1024 * 1024) {
+                      return {
+                        status: 200,
+                        payload: {
+                          kind: 'raster',
+                          mimeType: ct,
+                          dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+                          width: 1024,
+                          height: 1024,
+                          modelUsed: `edenai/${prov}`,
+                          provider: 'edenai',
+                          orcaCreditsNeeded,
+                          edenCreditsNeeded: false,
+                        },
+                      };
+                    }
+                  }
                 }
               }
             }
@@ -1558,7 +1740,7 @@ export async function handleGenerateImage(body: {
     }
   }
 
-  // Step 2: Try Gemini native image models when available & mode != diagram
+  // Step 3: Try Gemini native image models when available & mode != diagram
   if (mode !== 'diagram') {
     for (const gImgModel of ['gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']) {
       try {
@@ -1586,6 +1768,7 @@ export async function handleGenerateImage(body: {
               modelUsed: gImgModel,
               provider: 'gemini-image',
               orcaCreditsNeeded,
+              edenCreditsNeeded,
             },
           };
         }
@@ -1595,15 +1778,17 @@ export async function handleGenerateImage(body: {
     }
   }
 
-  // Step 3: Educational SVG/PNG Visual Poster Studio (works 100% free 24/7!)
+  // Step 4: Educational SVG/PNG Visual Poster Studio (works 100% free 24/7!)
   if (!allowDiagramFallback && mode === 'raster') {
     return {
-      status: orcaCreditsNeeded ? 402 : 503,
+      status: orcaCreditsNeeded || edenCreditsNeeded ? 402 : 503,
       payload: {
-        error: orcaCreditsNeeded
-          ? 'مفتاح OrcaRouter مضاف بنجاح لكنه يحتاج شحن رصيد على حساب OrcaRouter لتوليد الصور الواقعية. فعّل خيار «مخطط تعليمي بصري» للإنشاء الفوري مجاناً!'
-          : `تعذر توليد الصورة الواقعية حالياً (${lastRasterError.slice(0, 80) || 'مشغول مؤقتاً'}).`,
+        error:
+          orcaCreditsNeeded || edenCreditsNeeded
+            ? 'مفاتيح OrcaRouter و Eden AI مضافة وجاهزة، لكنهما يحتاجان شحن رصيد للصور الواقعية. فعّل «مخطط تعليمي بصري» للإنشاء الفوري مجاناً!'
+            : `تعذر توليد الصورة الواقعية حالياً (${lastRasterError.slice(0, 80) || 'مشغول مؤقتاً'}).`,
         orcaCreditsNeeded,
+        edenCreditsNeeded,
       },
     };
   }
@@ -1657,6 +1842,7 @@ export async function handleGenerateImage(body: {
               modelUsed: m,
               provider: 'diagram-studio',
               orcaCreditsNeeded,
+              edenCreditsNeeded,
             },
           };
         }
@@ -1671,13 +1857,14 @@ export async function handleGenerateImage(body: {
       payload: {
         error: 'تعذر توليد المخطط البصري حالياً. أعد المحاولة بعد ثوانٍ.',
         orcaCreditsNeeded,
+        edenCreditsNeeded,
       },
     };
   } catch (err) {
     const formatted = formatGeminiError(err);
     return {
       status: formatted.status,
-      payload: { error: formatted.message, orcaCreditsNeeded },
+      payload: { error: formatted.message, orcaCreditsNeeded, edenCreditsNeeded },
     };
   }
 }
@@ -1739,9 +1926,9 @@ export async function handleGenerateFile(body: {
   let modelUsed = '';
   let provider = 'gemini';
 
-  // 1) Try OrcaRouter first when configured & responsive
+  // 1) Try OrcaRouter first when configured & not cooled down
   const orcaKey = getOrcaRouterKey();
-  if (orcaKey) {
+  if (orcaKey && !isExternalBlocked('orca-chat')) {
     try {
       const orcaRes = await callOrcaChatCompletion(
         [
@@ -1755,7 +1942,27 @@ export async function handleGenerateFile(body: {
       modelUsed = orcaRes.model;
       provider = 'orcarouter';
     } catch {
-      // Seamless automatic failover to Gemini active pool
+      // Seamless automatic failover
+    }
+  }
+
+  // 2) Try Eden AI v3 when configured & not cooled down
+  const edenKey = getEdenAiKey();
+  if (!content && edenKey && !isExternalBlocked('eden-chat')) {
+    try {
+      const edenRes = await callEdenChatCompletion(
+        [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        'openai/gpt-4o-mini',
+        12000
+      );
+      content = edenRes.text;
+      modelUsed = edenRes.model;
+      provider = 'edenai';
+    } catch {
+      // Seamless automatic failover to active Gemini pool
     }
   }
 

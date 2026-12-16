@@ -25,6 +25,7 @@ app.get('/api/health', (_req, res) => {
     uptimeSec: Math.floor(process.uptime()),
     aiConfigured: Boolean(process.env.GEMINI_API_KEY),
     orcaConfigured: Boolean(process.env.ORCAROUTER_API_KEY),
+    edenConfigured: Boolean(process.env.EDENAI_API_KEY),
     timestamp: Date.now(),
   });
 });

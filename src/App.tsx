@@ -2382,6 +2382,9 @@ export default function App() {
                     setActiveTab('home');
                     window.setTimeout(() => textareaRef.current?.focus(), 60);
                   }}
+                  onSaveToLibrary={(att) =>
+                    setSessionFiles((prev) => [att, ...prev.filter((x) => x.id !== att.id)].slice(0, 12))
+                  }
                   onOpenChat={() => setActiveTab('home')}
                 />
               </Suspense>
