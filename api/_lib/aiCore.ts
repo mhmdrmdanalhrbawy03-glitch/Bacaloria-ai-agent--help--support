@@ -43,11 +43,40 @@ export function getTtsClient() {
 
 export function formatGeminiError(err: unknown): { status: number; message: string; code: string } {
   const raw = err instanceof Error ? err.message : String(err);
+  if (raw.startsWith('USER_FRIENDLY_ERROR:')) {
+    return {
+      status: 400,
+      code: 'INVALID_ATTACHMENT',
+      message: raw.slice('USER_FRIENDLY_ERROR:'.length).trim(),
+    };
+  }
   if (raw === 'MISSING_API_KEY' || raw.includes('API_KEY_INVALID') || raw.includes('API key not valid')) {
     return {
       status: 400,
       code: 'API_KEY_INVALID',
       message: 'مفتاح الذكاء الاصطناعي غير مضبوط أو غير صالح. يرجى التحقق من متغير GEMINI_API_KEY في إعدادات المشروع.',
+    };
+  }
+  if (raw.includes('Unable to process input image') || raw.includes('IMAGE_PROCESS_ERROR')) {
+    return {
+      status: 400,
+      code: 'INVALID_IMAGE',
+      message:
+        'تعذر على الذكاء الاصطناعي قراءة هذه الصورة؛ قد تكون تالفة أو بصيغة غير مدعومة (مثل HEIC أو SVG). جرّب التقاط لقطة شاشة للسؤال أو حفظ الصورة بصيغة JPG أو PNG وإعادة إرسالها.',
+    };
+  }
+  if (raw.includes('Request payload size exceeds') || raw.includes('413') || raw.includes('payload too large')) {
+    return {
+      status: 413,
+      code: 'PAYLOAD_TOO_LARGE',
+      message: 'حجم المرفقات كبير جداً. جرّب تقليل حجم الصورة أو الملف أو إرسال صورة واحدة في كل مرة.',
+    };
+  }
+  if (raw.includes('SAFETY') || raw.includes('PROHIBITED_CONTENT') || raw.includes('RECITATION')) {
+    return {
+      status: 400,
+      code: 'CONTENT_BLOCKED',
+      message: 'تعذر عرض الإجابة لهذا المحتوى حسب سياسات الأمان؛ أعد صياغة السؤال بوضوح وبصيغة تعليمية مباشرة.',
     };
   }
   if (raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
@@ -61,7 +90,7 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
     return {
       status: 429,
       code: 'RESOURCE_EXHAUSTED',
-      message: 'تم تجاوز حد الاستخدام الحالي أو أن النموذج يتطلب مفتاحاً مدفوعاً.',
+      message: 'تم تجاوز حد الاستخدام الحالي مؤقتاً؛ انتظر بضع ثوانٍ ثم أعد المحاولة.',
     };
   }
   if (raw.includes('NOT_FOUND') || raw.includes('404')) {
@@ -81,13 +110,24 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
     return {
       status: 503,
       code: 'SERVICE_UNAVAILABLE',
-      message: 'الخدمة تشهد ضغطاً مؤقتاً الآن؛ تم تسجيل طلبك ويمكنك إعادة المحاولة بعد ثوانٍ قليلة.',
+      message: 'الخدمة تشهد ضغطاً مؤقتاً الآن؛ أعد المحاولة بعد ثوانٍ قليلة.',
     };
   }
+  if (raw.includes('INVALID_ARGUMENT') || raw.includes('Bad Request') || raw.includes('"code":400') || raw.includes('"code": 400')) {
+    return {
+      status: 400,
+      code: 'INVALID_ARGUMENT',
+      message: 'تعذر معالجة السؤال أو الملف المرفق. تأكد من سلامة الصورة أو الملف وأعد المحاولة.',
+    };
+  }
+  // Never dump raw JSON protocol errors directly into student chat bubbles
+  const looksLikeJson = raw.trim().startsWith('{') || raw.includes('"error"');
   return {
     status: 500,
     code: 'INTERNAL_ERROR',
-    message: raw || 'حدث خطأ غير متوقع أثناء المعالجة.',
+    message: looksLikeJson
+      ? 'حدث خطأ غير متوقع أثناء معالجة الطلب. جرّب إعادة إرسال الرسالة أو الصورة.'
+      : raw || 'حدث خطأ غير متوقع أثناء المعالجة.',
   };
 }
 
@@ -305,6 +345,76 @@ ${styleDirective}`;
 
 const TEXT_EXTENSION_RE = /\.(txt|md|csv|json|xml|html|htm|css|js|jsx|ts|tsx|py|cpp|cc|c|h|java|sql|yaml|yml|log)$/i;
 
+function normalizeBase64Payload(raw: string): string {
+  let cleaned = raw.trim();
+  const dataPrefixIdx = cleaned.indexOf('base64,');
+  if (cleaned.startsWith('data:') && dataPrefixIdx !== -1) {
+    cleaned = cleaned.slice(dataPrefixIdx + 7);
+  }
+  return cleaned.replace(/\s+/g, '');
+}
+
+function sniffBinaryMime(buf: Buffer): { supportedMime?: string; unsupportedLabel?: string } {
+  if (buf.byteLength < 12) return {};
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { supportedMime: 'image/jpeg' };
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return { supportedMime: 'image/png' };
+  }
+  // GIF: GIF87a / GIF89a
+  const head6 = buf.subarray(0, 6).toString('ascii');
+  if (head6 === 'GIF87a' || head6 === 'GIF89a') {
+    return { supportedMime: 'image/gif' };
+  }
+  // WEBP: RIFF....WEBP
+  if (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { supportedMime: 'image/webp' };
+  }
+  // PDF: %PDF-
+  if (buf.subarray(0, 5).toString('ascii') === '%PDF-') {
+    return { supportedMime: 'application/pdf' };
+  }
+  // Unsupported raster/vector formats that trigger Gemini 400
+  if (buf[0] === 0x42 && buf[1] === 0x4d) {
+    return { unsupportedLabel: 'BMP' };
+  }
+  if (
+    (buf[0] === 0x49 && buf[1] === 0x49 && buf[2] === 0x2a && buf[3] === 0x00) ||
+    (buf[0] === 0x4d && buf[1] === 0x4d && buf[2] === 0x00 && buf[3] === 0x2a)
+  ) {
+    return { unsupportedLabel: 'TIFF' };
+  }
+  if (buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii').toLowerCase();
+    if (['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'].includes(brand)) {
+      return { unsupportedLabel: 'HEIC/HEIF' };
+    }
+    if (brand === 'avif' || brand === 'avis') {
+      return { unsupportedLabel: 'AVIF' };
+    }
+  }
+  const utfHead = buf.subarray(0, 256).toString('utf-8').trimStart().toLowerCase();
+  if (utfHead.startsWith('<svg') || (utfHead.startsWith('<?xml') && utfHead.includes('<svg'))) {
+    return { unsupportedLabel: 'SVG' };
+  }
+  return {};
+}
+
 async function buildPartsFromAttachments(
   ai: GoogleGenAI,
   promptText: string,
@@ -316,12 +426,17 @@ async function buildPartsFromAttachments(
 
   for (const att of attachments.slice(0, 6)) {
     if (!att || typeof att.data !== 'string' || typeof att.mimeType !== 'string') continue;
-    const mime = att.mimeType.toLowerCase().split(';')[0].trim();
+    let mime = att.mimeType.toLowerCase().split(';')[0].trim();
     const safeName = String(att.name || 'file').slice(0, 120);
+    const cleanBase64 = normalizeBase64Payload(att.data);
+    if (!cleanBase64) continue;
 
-    if (ALLOWED_TEXT_MIMES.has(mime) || mime.startsWith('text/') || TEXT_EXTENSION_RE.test(safeName)) {
+    if (
+      (ALLOWED_TEXT_MIMES.has(mime) || mime.startsWith('text/') || TEXT_EXTENSION_RE.test(safeName)) &&
+      !mime.startsWith('image/')
+    ) {
       try {
-        const decoded = Buffer.from(att.data, 'base64').toString('utf-8').slice(0, 80000);
+        const decoded = Buffer.from(cleanBase64, 'base64').toString('utf-8').slice(0, 80000);
         parts.push({
           text: `محتوى الملف المرفق (${safeName}):\n\`\`\`\n${decoded}\n\`\`\``,
         });
@@ -334,7 +449,30 @@ async function buildPartsFromAttachments(
       mime.startsWith('video/') ||
       mime === 'application/pdf'
     ) {
-      const buffer = Buffer.from(att.data, 'base64');
+      const buffer = Buffer.from(cleanBase64, 'base64');
+      if (buffer.byteLength < 32) {
+        if (mime.startsWith('image/')) {
+          throw new Error(
+            `USER_FRIENDLY_ERROR: الصورة المرفقة (${safeName}) فارغة أو غير مكتملة. التقط لقطة شاشة وأعد إرسالها.`
+          );
+        }
+        continue;
+      }
+
+      const sniffed = sniffBinaryMime(buffer);
+      if (sniffed.unsupportedLabel) {
+        throw new Error(
+          `USER_FRIENDLY_ERROR: صيغة الصورة (${sniffed.unsupportedLabel}) غير مدعومة مباشرة. التقط لقطة شاشة للسؤال أو حوّل الصورة إلى JPG أو PNG.`
+        );
+      }
+      if (sniffed.supportedMime) {
+        mime = sniffed.supportedMime;
+      } else if (mime.startsWith('image/')) {
+        throw new Error(
+          `USER_FRIENDLY_ERROR: تعذر قراءة الصورة (${safeName})؛ قد يكون الملف تالفاً أو بصيغة غير صالحة. جرّب حفظها بصيغة JPG أو PNG أو التقط لقطة شاشة.`
+        );
+      }
+
       if (buffer.byteLength > INLINE_BYTE_LIMIT) {
         const ext = mime.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'bin';
         const tmpPath = path.resolve(MEDIA_DIR, `${crypto.randomUUID()}.${ext}`);
@@ -372,7 +510,7 @@ async function buildPartsFromAttachments(
         parts.push({
           inlineData: {
             mimeType: mime,
-            data: att.data,
+            data: buffer.toString('base64'),
           },
         });
       }
@@ -447,6 +585,11 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
       attachments,
       tempFilesToClean
     );
+    if (currentParts.length === 0) {
+      throw new Error(
+        'USER_FRIENDLY_ERROR: تعذر قراءة المرفق أو البيانات غير مكتملة. يرجى إعادة اختيار الصورة أو كتابة سؤالك.'
+      );
+    }
     contents.push({
       role: 'user',
       parts: currentParts,
@@ -568,9 +711,19 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
     let streamedAnyChunk = false;
     let lastErr: unknown = null;
 
-    const isRetryable = (err: unknown) => {
+    const isRetryable = (err: unknown, currentIdx: number) => {
       const name = err instanceof Error ? err.name : '';
       const raw = err instanceof Error ? err.message : String(err);
+      if (raw.startsWith('USER_FRIENDLY_ERROR:')) return false;
+      const nextCandidate = uniqueCandidates[currentIdx + 1];
+      const currentCandidate = uniqueCandidates[currentIdx];
+      const isDifferentModelNext = Boolean(
+        nextCandidate && currentCandidate && nextCandidate.model !== currentCandidate.model
+      );
+      if (raw.includes('Unable to process input image') || raw.includes('INVALID_ARGUMENT') || raw.includes('400')) {
+        // Only try a genuinely different fallback model (never retry the exact same model on 400)
+        return isDifferentModelNext;
+      }
       return (
         name === 'AbortError' ||
         raw.includes('CANDIDATE_FIRST_CHUNK_TIMEOUT') ||
@@ -581,8 +734,6 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         raw.includes('quota') ||
         raw.includes('NOT_FOUND') ||
         raw.includes('404') ||
-        raw.includes('INVALID_ARGUMENT') ||
-        raw.includes('400') ||
         raw.includes('503') ||
         raw.includes('UNAVAILABLE') ||
         raw.includes('DEADLINE_EXCEEDED')
@@ -622,7 +773,10 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
           });
         } catch (innerErr) {
           const innerMsg = innerErr instanceof Error ? innerErr.message : String(innerErr);
-          if (innerMsg.includes('INVALID_ARGUMENT') || innerMsg.includes('thinking')) {
+          if (
+            !innerMsg.includes('Unable to process input image') &&
+            (innerMsg.includes('thinking') || innerMsg.includes('ThinkingLevel'))
+          ) {
             stream = await ai.models.generateContentStream({
               model: candidate.model,
               contents,
@@ -662,7 +816,7 @@ export async function handleChatStream(body: ChatRequestBody, res: StreamWriter)
         break;
       } catch (err) {
         lastErr = err;
-        const canRetryAnother = isRetryable(err) && hasFallbackLeft;
+        const canRetryAnother = isRetryable(err, i) && hasFallbackLeft;
         if (!canRetryAnother) {
           throw err;
         }

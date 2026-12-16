@@ -406,8 +406,15 @@ function inferAttachmentMime(file: File): string {
   const name = file.name.toLowerCase();
   if (name.endsWith('.pdf')) return 'application/pdf';
   if (name.endsWith('.png')) return 'image/png';
-  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.jfif')) return 'image/jpeg';
   if (name.endsWith('.webp')) return 'image/webp';
+  if (name.endsWith('.gif')) return 'image/gif';
+  if (name.endsWith('.bmp')) return 'image/bmp';
+  if (name.endsWith('.svg')) return 'image/svg+xml';
+  if (name.endsWith('.avif')) return 'image/avif';
+  if (name.endsWith('.heic')) return 'image/heic';
+  if (name.endsWith('.heif')) return 'image/heif';
+  if (name.endsWith('.tif') || name.endsWith('.tiff')) return 'image/tiff';
   if (name.endsWith('.mp4')) return 'video/mp4';
   if (name.endsWith('.webm')) return 'video/webm';
   if (name.endsWith('.mp3')) return 'audio/mpeg';
@@ -416,69 +423,123 @@ function inferAttachmentMime(file: File): string {
   return 'text/plain';
 }
 
-async function compressImageIfNeeded(file: File): Promise<{ base64: string; mimeType: string; sizeBytes: number; previewUrl: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('تعذر قراءة الصورة.'));
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      // Keep small images untouched; compress anything above 320 KB for much faster AI vision uploads
-      if (file.size <= 320 * 1024) {
-        const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
-        resolve({
-          base64,
-          mimeType: file.type || 'image/jpeg',
-          sizeBytes: file.size,
-          previewUrl: dataUrl,
-        });
-        return;
-      }
+function renderSourceToCanvasPayload(
+  source: CanvasImageSource,
+  naturalWidth: number,
+  naturalHeight: number,
+  preferPng: boolean
+): { base64: string; mimeType: string; sizeBytes: number; previewUrl: string } {
+  if (naturalWidth < 4 || naturalHeight < 4) {
+    throw new Error('أبعاد الصورة صغيرة جداً أو غير صالحة للقراءة.');
+  }
 
-      const img = new Image();
-      img.onerror = () => {
-        const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
-        resolve({ base64, mimeType: file.type || 'image/jpeg', sizeBytes: file.size, previewUrl: dataUrl });
-      };
-      img.onload = () => {
-        const maxDim = 1280;
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
+  const maxDim = 1440;
+  let width = naturalWidth;
+  let height = naturalHeight;
+  if (width > maxDim || height > maxDim) {
+    if (width > height) {
+      height = Math.max(4, Math.round((height * maxDim) / width));
+      width = maxDim;
+    } else {
+      width = Math.max(4, Math.round((width * maxDim) / height));
+      height = maxDim;
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('تعذر تجهيز الصورة للمعالجة.');
+  }
+
+  // Paint white background first so transparent PNG math/Arabic equations never turn solid black
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(source, 0, 0, width, height);
+
+  let outMime = 'image/jpeg';
+  let outUrl = '';
+  if (preferPng) {
+    const pngUrl = canvas.toDataURL('image/png');
+    const pngBase64 = pngUrl.split(',')[1] || '';
+    if (pngBase64.length > 0 && pngBase64.length <= 360 * 1024) {
+      outMime = 'image/png';
+      outUrl = pngUrl;
+    }
+  }
+
+  if (!outUrl) {
+    outMime = 'image/jpeg';
+    outUrl = canvas.toDataURL('image/jpeg', 0.86);
+    let outBase64 = outUrl.split(',')[1] || '';
+    if (outBase64.length > 1.2 * 1024 * 1024) {
+      outUrl = canvas.toDataURL('image/jpeg', 0.74);
+      outBase64 = outUrl.split(',')[1] || '';
+    }
+    if (!outBase64) {
+      throw new Error('تعذر تحويل الصورة إلى صيغة صالحة.');
+    }
+  }
+
+  const finalBase64 = outUrl.split(',')[1] || '';
+  if (!finalBase64 || finalBase64.length < 32) {
+    throw new Error('تعذر استخراج بيانات صالحة من الصورة.');
+  }
+
+  return {
+    base64: finalBase64,
+    mimeType: outMime,
+    sizeBytes: Math.round((finalBase64.length * 3) / 4),
+    previewUrl: outUrl,
+  };
+}
+
+async function compressImageIfNeeded(
+  file: File
+): Promise<{ base64: string; mimeType: string; sizeBytes: number; previewUrl: string }> {
+  const preferPng =
+    (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) &&
+    file.size <= 350 * 1024;
+
+  // Try Image() via ObjectURL first (faster & less memory than FileReader)
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('IMAGE_DECODE_FAILED'));
+        el.src = objectUrl;
+      });
+      return renderSourceToCanvasPayload(
+        img,
+        img.naturalWidth || img.width,
+        img.naturalHeight || img.height,
+        preferPng
+      );
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    // Fallback to createImageBitmap when available (handles some formats/EXIF better)
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(file);
+        try {
+          return renderSourceToCanvasPayload(bitmap, bitmap.width, bitmap.height, preferPng);
+        } finally {
+          bitmap.close();
         }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
-          resolve({ base64, mimeType: file.type || 'image/jpeg', sizeBytes: file.size, previewUrl: dataUrl });
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        let compressedUrl = canvas.toDataURL('image/jpeg', 0.8);
-        let compressedBase64 = compressedUrl.split(',')[1] || '';
-        if (compressedBase64.length > 1.2 * 1024 * 1024) {
-          compressedUrl = canvas.toDataURL('image/jpeg', 0.7);
-          compressedBase64 = compressedUrl.split(',')[1] || '';
-        }
-        const estBytes = Math.round((compressedBase64.length * 3) / 4);
-        resolve({
-          base64: compressedBase64,
-          mimeType: 'image/jpeg',
-          sizeBytes: estBytes,
-          previewUrl: compressedUrl,
-        });
-      };
-      img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
-  });
+      } catch {
+        // Fall through to helpful Arabic error
+      }
+    }
+    throw new Error(
+      `تعذر قراءة الصورة "${file.name}" أو صيغتها غير مدعومة (مثل HEIC). التقط لقطة شاشة أو حوّلها إلى JPG/PNG.`
+    );
+  }
 }
 
 export default function App() {
@@ -929,8 +990,10 @@ export default function App() {
           };
           setAttachments((prev) => [...prev, item].slice(0, 6));
           setSessionFiles((prev) => [item, ...prev].slice(0, 12));
-        } catch {
-          setErrorBanner(`تعذر قراءة الصورة "${file.name}".`);
+        } catch (err) {
+          setErrorBanner(
+            err instanceof Error ? err.message : `تعذر قراءة الصورة "${file.name}".`
+          );
         }
         continue;
       }
@@ -1026,11 +1089,36 @@ export default function App() {
       return;
     }
 
-    const totalBase64Bytes = currentAttachments.reduce((sum, a) => sum + a.data.length, 0);
-    if (totalBase64Bytes > 4.2 * 1024 * 1024) {
-      setErrorBanner('حجم الملفات المرفقة يتجاوز سعة الإرسال السريع (الحد الأقصى ~3 ميجابايت للمرفقات معاً). قلّل حجم الفيديو أو عدد الصور.');
+    const normalizedAttachments: LocalAttachment[] = currentAttachments
+      .map((a) => {
+        if (a.data && a.data.trim().length > 0) return a;
+        if (a.previewUrl && a.previewUrl.startsWith('data:') && a.previewUrl.includes('base64,')) {
+          const extracted = a.previewUrl.split('base64,')[1]?.trim() || '';
+          const mimeMatch = a.previewUrl.match(/^data:([^;]+);/i);
+          if (extracted) {
+            return {
+              ...a,
+              data: extracted,
+              mimeType: mimeMatch?.[1] || a.mimeType,
+            };
+          }
+        }
+        return a;
+      })
+      .filter((a) => Boolean(a.data && a.data.trim().length > 0));
+
+    if (!textToSend && normalizedAttachments.length === 0) {
+      setErrorBanner('تعذر إرسال المرفق لعدم توفر بيانات صالحة؛ أعد رفع الصورة أو اكتب سؤالك.');
       return;
     }
+
+    const totalBase64Bytes = normalizedAttachments.reduce((sum, a) => sum + a.data.length, 0);
+    if (totalBase64Bytes > 3.8 * 1024 * 1024) {
+      setErrorBanner('حجم الملفات المرفقة يتجاوز سعة الإرسال السريع (الحد الأقصى ~2.8 ميجابايت للمرفقات معاً). قلّل حجم الفيديو أو عدد الصور.');
+      return;
+    }
+
+    currentAttachments = normalizedAttachments;
 
     setActiveTab('home');
     setErrorBanner(null);

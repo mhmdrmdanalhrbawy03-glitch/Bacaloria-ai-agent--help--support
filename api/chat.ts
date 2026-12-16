@@ -15,5 +15,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(405).json({ error: 'Method Not Allowed' });
     return;
   }
-  await handleChatStream(req.body || {}, res);
+  let parsedBody: ChatRequestBody = {};
+  if (typeof req.body === 'string') {
+    try {
+      parsedBody = JSON.parse(req.body) as ChatRequestBody;
+    } catch {
+      parsedBody = {};
+    }
+  } else if (req.body && typeof req.body === 'object') {
+    parsedBody = req.body;
+  }
+  await handleChatStream(parsedBody, res);
 }
+
