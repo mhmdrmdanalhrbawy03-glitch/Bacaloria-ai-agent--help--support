@@ -808,11 +808,21 @@ export function FinancialLiteracyFullPage({
 export function FeaturesFullPage({
   onGoToChat,
   onOpenPicker,
+  onOpenStudio,
 }: {
   onGoToChat: (mode: 'baccalaureate' | 'chat') => void;
   onOpenPicker: (accept: string) => void;
+  onOpenStudio?: () => void;
 }) {
   const cards = [
+    {
+      title: 'استوديو الصور الواقعية والملفات',
+      desc: 'توليد صور واقعية وفنية ومخططات تعليمية مجاناً، وإنشاء مذكرات Word وملفات PDF وجداول Excel باللغة العربية الفصحى.',
+      icon: Sparkles,
+      accent: 'bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-300',
+      actionLabel: 'افتح الاستوديو الإبداعي',
+      onClick: () => (onOpenStudio ? onOpenStudio() : onGoToChat('baccalaureate')),
+    },
     {
       title: 'استجابة فورية ودقة مضاعفة',
       desc: 'معالجة ذكية تراجع الخطوات الرياضية والإشارات والوحدات مرتين قبل عرض النتيجة بأقل وقت ممكن.',
@@ -862,20 +872,12 @@ export function FeaturesFullPage({
       onClick: () => onGoToChat('baccalaureate'),
     },
     {
-      title: 'جميع مواد البكالوريا',
-      desc: 'تغطية متخصصة للرياضيات، الفيزياء، الكيمياء، العلوم، الفلسفة، العربية، اللغات، التاريخ والحاسوب.',
+      title: 'الثقافة المالية ومواد البكالوريا',
+      desc: 'تغطية دقيقة 100% لمنهج الثقافة المالية والرياضيات والفيزياء والكيمياء والعلوم والفلسفة والتاريخ، مجاناً بالكامل.',
       icon: GraduationCap,
-      accent: 'bg-indigo-50 dark:bg-indigo-950/60 text-[#5028E0] dark:text-indigo-300',
-      actionLabel: 'تصفح المواد',
-      onClick: () => onGoToChat('baccalaureate'),
-    },
-    {
-      title: 'مجاني 100% وحفظ سحابي',
-      desc: 'حفظ تلقائي وآمن لجميع محادثاتك في السحابة والرجوع إليها في أي وقت، مجاناً بالكامل بلا قيود.',
-      icon: Brain,
       accent: 'bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-300',
-      actionLabel: 'ابدأ المحادثة المجانية',
-      onClick: () => onGoToChat('chat'),
+      actionLabel: 'ابدأ المذاكرة المجانية',
+      onClick: () => onGoToChat('baccalaureate'),
     },
   ];
 

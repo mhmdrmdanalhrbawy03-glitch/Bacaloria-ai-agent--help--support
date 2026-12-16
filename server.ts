@@ -24,8 +24,7 @@ app.get('/api/health', (_req, res) => {
     status: 'operational',
     uptimeSec: Math.floor(process.uptime()),
     aiConfigured: Boolean(process.env.GEMINI_API_KEY),
-    orcaConfigured: Boolean(process.env.ORCAROUTER_API_KEY),
-    edenConfigured: Boolean(process.env.EDENAI_API_KEY),
+    freeImageEngine: 'pollinations-flux+gemini-svg',
     timestamp: Date.now(),
   });
 });

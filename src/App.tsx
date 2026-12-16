@@ -2338,6 +2338,7 @@ export default function App() {
                     setActiveTab('home');
                   }}
                   onOpenPicker={openPickerWithAccept}
+                  onOpenStudio={() => setActiveTab('studio')}
                 />
               </Suspense>
             ) : activeTab === 'financial_literacy' ? (
